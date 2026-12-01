@@ -211,6 +211,10 @@ const pillTall = () => (dayFloatOn() ? PILL_TALL_FLOAT : PILL_TALL);
    apart, both on one curve (the sheet's own, iOS's), nothing grown, clipped or faded (user, Dec 1: "transition of pop up
    still horrible… Set everything to same standards as the back button") */
 const DETAIL_GAP = 8;
+// (the card's rows other than its caption, and its padding and gaps: its counts, its foot with Open on Instagram)
+const DETAIL_ROWS_H = 168;
+// (the card never higher than this under the screen's top: clear of the status bar, a strip of the post above it)
+const DETAIL_TOP_ROOM = 72;
 /* (the card's way in (user, Dec 1: "pops up in a second, no motion animations, no rise, no entry"): it rises out of the
    bar over 600 ms on a curve that starts softer, and what it holds comes up into it a row at a time once it is on its way.
    Its way out: what it holds goes first, quickly, then the card sinks back into the bar. No delays: a row waiting out a
@@ -502,6 +506,22 @@ function liveHeight(): number | undefined {
   probe.remove();
   return height || undefined;
 }
+
+/* the screen's own foot: the home indicator's strip (env(safe-area-inset-bottom)), as tall as the phone keeps it. With no
+   Safari bar under the page (the app on the home screen) the reading stands this far up, as the dock does, never on the
+   screen's edge over the indicator (user, Dec 1: "in our pwa, the bottom bar now sits too low") */
+const SAFE_PROBE = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none';
+function safeFoot(): number {
+  if (typeof document === 'undefined') return 0;
+  const probe = document.createElement('div');
+  probe.style.cssText = SAFE_PROBE;
+  document.body.appendChild(probe);
+  const height = probe.getBoundingClientRect().height;
+  probe.remove();
+  return height || 0;
+}
+// (how far over the screen's foot the reading stands at the least: the dock's own 12 px over the indicator's strip)
+const FOOT_CLEAR = 10;
 
 // the faces of the posts round the one at rest, fetched ahead (the reading's row rolls in with its face already there)
 const warmedFaces = new Set<string>();
@@ -1271,10 +1291,13 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
   postsRef.current = posts;
 
   const [live, setLive] = useState(liveHeight);
+  const [safe, setSafe] = useState(safeFoot);
   useLayoutEffect(() => {
     const read = () => {
       const now = liveHeight();
       if (now) setLive((was) => (was != null && Math.abs(was - now) < 0.5 ? was : now));
+      const strip = safeFoot();
+      setSafe((was) => (Math.abs(was - strip) < 0.5 ? was : strip));
     };
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -1296,12 +1319,15 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
   }, []);
   const keyAt = useCallback((place: number) => layoutRef.current.items[place]?.postKey ?? null, []);
 
-  // the reading's foot (clear of Safari's bar, as the screen is now), and the room a post shown whole is centred in
+  /* the reading's foot (clear of Safari's bar, as the screen is now, and with no bar, as in the app on the home screen, clear
+     of the home indicator as the dock is), and the room a post shown whole is centred in */
   const screenFoot = over + (live ?? size.height);
-  const bandFoot = Math.max(0, P - screenFoot) + BAND_ABOVE;
+  const bandFoot = Math.max(0, P - screenFoot, safe > 0 ? safe + FOOT_CLEAR : 0) + BAND_ABOVE;
   useLayoutEffect(() => {
     bandFootRef.current = bandFoot;
   });
+  // (the card's caption: the room over the bar, under the status bar and a strip of the post, less the card's other rows)
+  const capMax = Math.max(84, Math.round(P - (bandFoot - PILL_BELOW) - pillTall() - DETAIL_GAP - over - DETAIL_TOP_ROOM - DETAIL_ROWS_H));
   const room = useMemo<Box>(() => {
     const roomTop = over + WHOLE_GAP;
     // (floating, the reading's glass stands whole under the card too: the card clears the glass, not only its words)
@@ -2495,7 +2521,7 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
     document.addEventListener('gesturechange', refuseGesture, { passive: false });
     /* floating: the reading is the Day's dock. Swiped up (or tapped) it opens the rest of the reading on its sheet,
        swiped down it shuts it; its own buttons (the handle, the days) keep their taps */
-    let bandPress: { x: number; y: number; lx: number; card: boolean; row: boolean; own: boolean; chip: boolean; side?: boolean; pull?: boolean; done?: boolean } | null = null;
+    let bandPress: { x: number; y: number; lx: number; card: boolean; capTop: boolean; row: boolean; own: boolean; chip: boolean; side?: boolean; pull?: boolean; done?: boolean } | null = null;
     /* (held anywhere on the bar: the four reads under the finger, the one under it shown, as it slides along the bar; user,
        Dec 1: "make long press the trigger to activate scrolling on checkpoints like we do in app Home Screen dock", then "keep
        the entire bar… tap and hold and scrub". On the reads row nothing of the bar's is switched (touch-action none there);
@@ -2674,7 +2700,7 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
         }
       }
       if (target?.closest?.('[data-day-band], .sd-pill, .sd-detail')) {
-        bandPress = dayFloatOn() ? { x: touch.clientX, y: touch.clientY, lx: touch.clientX, card: Boolean(target.closest('.sd-detail')), row: Boolean(target.closest('.sd-ck')), own: Boolean(target.closest('button, a, [role="radio"], [role="button"], [role="tab"]')), chip: Boolean(target.closest('[role="radio"], .st-strip, .st-seg')) } : null;
+        bandPress = dayFloatOn() ? { x: touch.clientX, y: touch.clientY, lx: touch.clientX, card: Boolean(target.closest('.sd-detail')), capTop: (target.closest<HTMLElement>('.sd-detail-cap')?.scrollTop ?? 0) <= 0, row: Boolean(target.closest('.sd-ck')), own: Boolean(target.closest('button, a, [role="radio"], [role="button"], [role="tab"]')), chip: Boolean(target.closest('[role="radio"], .st-strip, .st-seg')) } : null;
         // (the reading gives under the finger at once, as a button does: dayStage.css [data-press])
         if (bandPress && !bandPress.own && !bandRef.current?.open() && !dayFloatOn()) stageRef.current?.setAttribute('data-press', '');
         window.clearTimeout(scrubTimer);
@@ -2734,7 +2760,7 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
             bandPress.done = true;
             stageRef.current?.removeAttribute('data-press');
             band.toggle();
-          } else if (band && dy > PULL_OPEN && band.open()) {
+          } else if (band && dy > PULL_OPEN && band.open() && bandPress.capTop) {
             bandPress.done = true;
             stageRef.current?.removeAttribute('data-press');
             band.shut();
@@ -2819,7 +2845,8 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
           if (!band.open() && !press.card) band.toggle();
         } else if (upright && dy > 24) {
           unpress();
-          if (band.open()) band.shut();
+          // (a caption scrolled down a way takes its swipe down back up first; from its first line, the card shuts)
+          if (band.open() && press.capTop) band.shut();
         } else unpress();
         swallowRef.current = performance.now() + 300;
         return;
@@ -3096,7 +3123,7 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
           probed Dec 1) */}
       {dayFloatOn() ? (
         <div ref={dockRef} className="sd-dock" style={{ bottom: bandFoot - PILL_BELOW + pillTall() }}>
-          <div ref={detailRef} className="sd-detail" style={{ left: PILL_SIDE, right: PILL_SIDE }}>
+          <div ref={detailRef} className="sd-detail" style={{ left: PILL_SIDE, right: PILL_SIDE, '--sd-cap-max': `${capMax}px` } as CSSProperties}>
             <div ref={setDetailHost} className="sd-detail-host" />
           </div>
         </div>

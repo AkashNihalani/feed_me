@@ -1737,17 +1737,27 @@ html[data-fm-tags] .sd-fly .st-tag {
   color: rgb(var(--fm-fg-rgb) / 0.5);
 }
 
+/* (the whole caption, never cut (user, Dec 1: "captions also get major cutoffs"): as tall as it is, up to the room the card
+   has over the bar (DayStage --sd-cap-max), past that it scrolls in its place, the browser's own scroll, its pan its own
+   in the card that otherwise takes no pan) */
 .sd-detail-cap {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
+  display: block;
+  max-height: var(--sd-cap-max, 40vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.45;
   white-space: pre-line;
   overflow-wrap: anywhere;
   color: rgb(var(--fm-fg-rgb) / 0.86);
+}
+
+.sd-detail-cap::-webkit-scrollbar {
+  display: none;
 }
 
 .sd-detail-foot {
