@@ -510,16 +510,21 @@ function liveHeight(): number | undefined {
 /* the screen's own foot: the home indicator's strip (env(safe-area-inset-bottom)), as tall as the phone keeps it. With no
    Safari bar under the page (the app on the home screen) the reading stands this far up, as the dock does, never on the
    screen's edge over the indicator (user, Dec 1: "in our pwa, the bottom bar now sits too low") */
-const SAFE_PROBE = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none';
-function safeFoot(): number {
+function safeInset(side: 'top' | 'bottom'): number {
   if (typeof document === 'undefined') return 0;
   const probe = document.createElement('div');
-  probe.style.cssText = SAFE_PROBE;
+  probe.style.cssText = `position:fixed;left:0;${side}:0;width:1px;height:env(safe-area-inset-${side});visibility:hidden;pointer-events:none`;
   document.body.appendChild(probe);
   const height = probe.getBoundingClientRect().height;
   probe.remove();
   return height || 0;
 }
+const safeFoot = () => safeInset('bottom');
+/* and its head: the status bar's strip. In Safari the page runs on under the clock past the viewport (over, FeedStream's
+   pageBeyond) and this is 0; on the home screen the page starts at the screen's top edge with the clock drawn over it,
+   and only this says how tall that is (a post shown whole sat under the clock there, user Dec 1: "Pwa still not
+   optimised") */
+const safeHead = () => safeInset('top');
 // (how far over the screen's foot the reading stands at the least: the dock's own 12 px over the indicator's strip)
 const FOOT_CLEAR = 10;
 
@@ -727,33 +732,88 @@ const Glow = memo(function Glow({ src, room, width, height }: { src: string; roo
 
 /* ── the floating Day (?day=float, Dec 1): the wall stays, frosted, the post lifted off it ── */
 
-/* the post's one colour, read (the media proxy is this site's own: its pixels can be read): the picture halved step by
-   step to one pixel, every step a true 2×2 average (null where it can't be read) */
-function averageOf(image: HTMLImageElement): [number, number, number] | null {
+/* the post's one colour, read (the media proxy is this site's own: its pixels can be read; null where they can't): the
+   colour most of the picture's colour is in, never the average of all of it. Its pixels sorted by hue, each weighed by
+   how much colour it has, and the hue with the most (with its neighbours either side) taken as the mean of its own
+   pixels. (The plain average took opposite colours out of each other: a pale blue dress on a beige wall came out grey,
+   and its light a grey smudge round the card that read as a shadow, user Dec 1: "Glow is missing".) A picture with next
+   to no colour anywhere keeps its plain average: a grey post still glows grey. (Its last figure: 1 where it is one of the
+   picture's hues, 0 for that plain average) */
+type PostColour = [number, number, number, 0 | 1];
+const HUE_BINS = 12;
+const GREY_CHROMA = 12;
+const LEAST_COLOUR = 6;
+function averageOf(image: HTMLImageElement): PostColour | null {
   const w = image.naturalWidth;
   const h = image.naturalHeight;
   if (!w || !h) return null;
-  const [step, sc] = sheetOf(64, Math.max(2, Math.round((64 * h) / w)), null);
+  const [sheet, sc] = sheetOf(32, Math.max(2, Math.round((32 * h) / w)), null);
   if (!sc) return null;
-  sc.drawImage(image, 0, 0, step.width, step.height);
-  let one: HTMLCanvasElement = step;
-  while (one.width > 1 || one.height > 1) {
-    const [half, hc] = sheetOf(Math.max(1, Math.ceil(one.width / 2)), Math.max(1, Math.ceil(one.height / 2)), null);
-    if (!hc) return null;
-    hc.drawImage(one, 0, 0, half.width, half.height);
-    one = half;
-  }
+  sc.drawImage(image, 0, 0, sheet.width, sheet.height);
+  let data: Uint8ClampedArray;
   try {
-    const data = one.getContext('2d')?.getImageData(0, 0, 1, 1).data;
-    return data ? [data[0], data[1], data[2]] : null;
+    data = sc.getImageData(0, 0, sheet.width, sheet.height).data;
   } catch {
     return null;
   }
+  const weight = new Float64Array(HUE_BINS);
+  const sums = new Float64Array(HUE_BINS * 3);
+  let r0 = 0;
+  let g0 = 0;
+  let b0 = 0;
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    r0 += r;
+    g0 += g;
+    b0 += b;
+    n += 1;
+    const max = Math.max(r, g, b);
+    const c = max - Math.min(r, g, b);
+    if (c < GREY_CHROMA) continue;
+    let hue = max === r ? ((g - b) / c) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    if (hue < 0) hue += 6;
+    const bin = Math.floor((hue / 6) * HUE_BINS) % HUE_BINS;
+    weight[bin] += c;
+    sums[bin * 3] += r * c;
+    sums[bin * 3 + 1] += g * c;
+    sums[bin * 3 + 2] += b * c;
+  }
+  if (!n) return null;
+  let best = -1;
+  let most = 0;
+  for (let k = 0; k < HUE_BINS; k += 1) {
+    const around = weight[(k + HUE_BINS - 1) % HUE_BINS] + weight[k] + weight[(k + 1) % HUE_BINS];
+    if (around > most) {
+      most = around;
+      best = k;
+    }
+  }
+  if (best < 0 || most / n < LEAST_COLOUR) return [Math.round(r0 / n), Math.round(g0 / n), Math.round(b0 / n), 0];
+  let R = 0;
+  let G = 0;
+  let B = 0;
+  let total = 0;
+  for (let k = best - 1; k <= best + 1; k += 1) {
+    const j = (k + HUE_BINS) % HUE_BINS;
+    R += sums[j * 3];
+    G += sums[j * 3 + 1];
+    B += sums[j * 3 + 2];
+    total += weight[j];
+  }
+  return [Math.round(R / total), Math.round(G / total), Math.round(B / total), 1];
 }
 
 /* its light: the same hue, its colour lifted in proportion to what it has (a grey post glows near grey, never a hue
-   made up from its faint tint), its lightness kept where light reads on the frost */
-function haloColour([r, g, b]: [number, number, number], light: boolean): [number, number, number] {
+   made up from its faint tint), its lightness kept where light reads on the frost. On the light theme a hue of the
+   picture's is never weaker than this, and never darker than that: a muted colour there, at the halo's strength over
+   the light frost, was a darker patch round the card, a shadow, never light (user Dec 1, in the app on the home screen,
+   light by default: "Glow is missing") */
+const LIGHT_HUE_LEAST = 0.42;
+const LIGHT_LEAST = 0.58;
+function haloColour([r, g, b, hued]: PostColour, light: boolean): [number, number, number] {
   const R = r / 255;
   const G = g / 255;
   const B = b / 255;
@@ -770,8 +830,8 @@ function haloColour([r, g, b]: [number, number, number], light: boolean): [numbe
     hue *= 60;
     if (hue < 0) hue += 360;
   }
-  const S = Math.min(0.62, sat * 1.3);
-  const L = light ? Math.min(0.72, Math.max(0.5, l)) : Math.min(0.6, Math.max(0.4, l));
+  const S = Math.min(0.62, light && hued ? Math.max(LIGHT_HUE_LEAST, sat * 1.3) : sat * 1.3);
+  const L = light ? Math.min(0.72, Math.max(LIGHT_LEAST, l)) : Math.min(0.6, Math.max(0.4, l));
   const c = (1 - Math.abs(2 * L - 1)) * S;
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = L - c / 2;
@@ -780,7 +840,7 @@ function haloColour([r, g, b]: [number, number, number], light: boolean): [numbe
 }
 
 // each picture's one colour, read once
-const haloAverages = new Map<string, [number, number, number] | null>();
+const haloAverages = new Map<string, PostColour | null>();
 // the halo reaches this far past the card's sides and over and under it (px), this strong where it meets the card
 const HALO_X = 120;
 const HALO_Y = 150;
@@ -1292,12 +1352,15 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
 
   const [live, setLive] = useState(liveHeight);
   const [safe, setSafe] = useState(safeFoot);
+  const [clock, setClock] = useState(safeHead);
   useLayoutEffect(() => {
     const read = () => {
       const now = liveHeight();
       if (now) setLive((was) => (was != null && Math.abs(was - now) < 0.5 ? was : now));
       const strip = safeFoot();
       setSafe((was) => (Math.abs(was - strip) < 0.5 ? was : strip));
+      const bar = safeHead();
+      setClock((was) => (Math.abs(was - bar) < 0.5 ? was : bar));
     };
     window.addEventListener('resize', read);
     return () => window.removeEventListener('resize', read);
@@ -1326,14 +1389,16 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
   useLayoutEffect(() => {
     bandFootRef.current = bandFoot;
   });
+  // (clear of the clock: the page past the viewport in Safari, the status bar's strip on the home screen)
+  const clear = Math.max(over, clock);
   // (the card's caption: the room over the bar, under the status bar and a strip of the post, less the card's other rows)
-  const capMax = Math.max(84, Math.round(P - (bandFoot - PILL_BELOW) - pillTall() - DETAIL_GAP - over - DETAIL_TOP_ROOM - DETAIL_ROWS_H));
+  const capMax = Math.max(84, Math.round(P - (bandFoot - PILL_BELOW) - pillTall() - DETAIL_GAP - clear - DETAIL_TOP_ROOM - DETAIL_ROWS_H));
   const room = useMemo<Box>(() => {
-    const roomTop = over + WHOLE_GAP;
+    const roomTop = clear + WHOLE_GAP;
     // (floating, the reading's glass stands whole under the card too: the card clears the glass, not only its words)
     const roomFoot = P - bandFoot - (dayFloatOn() ? Math.max(BAND_TALL, pillTall() - PILL_BELOW) : BAND_TALL) - WHOLE_GAP;
     return { left: WHOLE_SIDE, top: roomTop, width: W - WHOLE_SIDE * 2, height: Math.max(120, roomFoot - roomTop) };
-  }, [over, P, bandFoot, W]);
+  }, [clear, P, bandFoot, W]);
 
   const stage = () => stageRef.current;
   const pageAt = useCallback((place: number) => stageRef.current?.querySelector<HTMLElement>(`.sd-w[data-page="${place}"]`) ?? null, []);
