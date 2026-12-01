@@ -842,12 +842,14 @@ function haloColour([r, g, b, hued]: PostColour, light: boolean): [number, numbe
 // each picture's one colour, read once
 const haloAverages = new Map<string, PostColour | null>();
 // the halo reaches this far past the card's sides and over and under it (px), this strong where it meets the card
-const HALO_X = 120;
-const HALO_Y = 150;
+const HALO_X = 132;
+const HALO_Y = 165;
 /* (gentler, Dec 1: a vivid post's light was a red wall round it, "the shift looks too much" from post to post; the light
-   is simply there with its post, no motion of its own, and never louder than the post) */
-const HALO_LIGHT = 0.34;
-const HALO_DARK = 0.36;
+   is simply there with its post, no motion of its own, and never louder than the post. Then a touch more of it and a
+   touch further, the light theme's the most, where it hardly showed: "up the glow intensity/spread. By like 10%… not so
+   visible specially in light mode", Dec 1) */
+const HALO_LIGHT = 0.41;
+const HALO_DARK = 0.4;
 
 /* The light a post floating whole throws on the frosted wall round it: one soft ellipse of its colour behind the card,
    the same all round it, fading to nothing (a gradient the browser draws: no canvas, nothing opaque, the frost under it) */
