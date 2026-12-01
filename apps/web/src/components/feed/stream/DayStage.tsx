@@ -202,7 +202,7 @@ const LINE_GAP = 10;
 const NUMBER_H = 60;
 const PILL_TALL = PILL_ABOVE + LINE_H + LINE_GAP + NUMBER_H + PILL_BELOW;
 // floating, the glass round the bar's instrument (DayBand: DayInstrument; dayStage.css --sd-ins-h), one size on every post
-const INS_H = 98;
+const INS_H = 104;
 // (floating, the glass a little closer over the line than the sheet's own: no more air over the words than under them)
 const PILL_ABOVE_FLOAT = 12;
 const PILL_TALL_FLOAT = PILL_ABOVE_FLOAT + INS_H + PILL_BELOW;
@@ -1823,10 +1823,18 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
     }
     /* (floating: the reading's glass with its words, rising out of where the dock went: the bar as one, its box clipping
        what is in it) */
-    (floating && barRef.current ? [barRef.current] : readings()).forEach((node) => animate(node, sampled(LEAD_MS, total, (t) => {
+    if (floating && barRef.current) {
+      /* (floating: nothing over the glass is ever faded, or WebKit draws it unblurred till the fade is over, the bar seen as
+         a clear tint that turned to glass after a pause, user Dec 1. The bar rises; its glass grows up out of the dock's
+         place by its height, from its foot; only the words come in by their light) */
+      const inAt = (t: number) => dayCurve(clamp01((t - BAND_IN_FROM) / (1 - BAND_IN_FROM)));
+      animate(barRef.current, sampled(LEAD_MS, total, (t) => ({ transform: `translate3d(0px, ${px((1 - inAt(t)) * FLOAT_RISE)}px, 0px)` })), total);
+      animate(pillRef.current, sampled(LEAD_MS, total, (t) => ({ transform: `scale(1, ${k5(Math.max(0.001, inAt(t)))})` })), total);
+      animate(barRef.current.querySelector('[data-day-band]'), sampled(LEAD_MS, total, (t) => ({ opacity: Math.max(SEEN, inAt(t)) })), total);
+    } else readings().forEach((node) => animate(node, sampled(LEAD_MS, total, (t) => {
       const k = clamp01((t - BAND_IN_FROM) / (1 - BAND_IN_FROM));
       const e = dayCurve(k);
-      return { opacity: floating ? Math.max(SEEN, e) : e, transform: `translate3d(0px, ${px((1 - e) * (floating ? FLOAT_RISE : BAND_RISE))}px, 0px)` };
+      return { opacity: e, transform: `translate3d(0px, ${px((1 - e) * BAND_RISE)}px, 0px)` };
     }), total));
     const timers = () => {
       /* (floating: Safari's bars and the page's colour turn as the post lands, never while it moves: the turn is a glide of
@@ -2061,9 +2069,23 @@ function DayStage({ ref, start, scope, index, feeders, size, host, page, tileOf,
     // (floating: the reading sinks into where the dock comes back from, gone by the time it rises; from where a pull left it)
     const shift = pullShiftRef.current;
     pullShiftRef.current = 0;
-    readingsFrom.forEach(([node, from]) => animate(node, sampled(lead, total, (t) => {
-      const k = clamp01(t / (floating ? FLOAT_SINK_BY : 0.25));
-      return floating ? { opacity: from * (1 - k), transform: `translate3d(0px, ${px((node === pillRef.current ? 0 : shift) + dayCurve(k) * FLOAT_RISE)}px, 0px)` } : { opacity: from * (1 - k) };
+    if (floating && barRef.current) {
+      // (floating: the way in backwards, the glass never faded: the bar sinks, its glass goes down into its foot, its words go)
+      const outAt = (t: number) => clamp01(t / FLOAT_SINK_BY);
+      const words = barRef.current.querySelector<HTMLElement>('[data-day-band]');
+      const wordsFrom = words ? opacityOf(words) : 1;
+      animate(barRef.current, sampled(lead, total, (t) => ({ transform: `translate3d(0px, ${px(shift + dayCurve(outAt(t)) * FLOAT_RISE)}px, 0px)` })), total);
+      animate(pillRef.current, sampled(lead, total, (t) => ({ transform: `scale(1, ${k5(Math.max(0.001, 1 - dayCurve(outAt(t))))})` })), total);
+      animate(words, sampled(lead, total, (t) => ({ opacity: wordsFrom * (1 - outAt(t)) })), total);
+      /* (and the buttons under the bar, the way home's red block a slide leaves uncovered: they go with the words once the
+         post sets off, after their flood has been seen (the lead). Solid, no glass in them: their light can go. Left out, the
+         red block stood on the screen to the end of the way home, user Dec 1) */
+      barRef.current.querySelectorAll<HTMLElement>('.sd-bar-under').forEach((under) => {
+        animate(under, sampled(lead, total, (t) => ({ opacity: 1 - outAt(t) })), total);
+      });
+    } else readingsFrom.forEach(([node, from]) => animate(node, sampled(lead, total, (t) => {
+      const k = clamp01(t / 0.25);
+      return { opacity: from * (1 - k) };
     }), total));
     /* (a pull's paused animations let go of in this same task, as the way home's own begin from the pose they hold: no frame
        between, so the post never shows at its full size for one) */

@@ -652,10 +652,11 @@
    and the Day's ground is the app's own surface, solid, coming over the wall as it leaves the frame. The glass floats
    only where the reading is) */
 
-/* the glass moved by its corner as it grows out of the dock and goes back into it */
+/* the glass grown from its foot as it comes up out of the dock's place and goes back down into it (DayStage: its height,
+   never its light) */
 
 .sd-stage[data-float] .sd-pill {
-  transform-origin: 50% 50%;
+  transform-origin: 50% 100%;
 }
 
 /* gone home: the glass alone stays, in the dock's shape and place, till the dock is back over it */
@@ -1341,7 +1342,7 @@ html[data-fm-tags] .sd-fly .st-tag {
    beautiful design. With the Liquid Glass"): who and when, a hairline, the number as its hero with its counts beside it,
    and its four reads as a track along its foot. The same places on every post; ink on light, white on dark ── */
 .sd-stage {
-  --sd-ins-h: 98px;
+  --sd-ins-h: 104px;
 }
 
 .sd-ins {
@@ -1430,9 +1431,9 @@ html[data-fm-tags] .sd-fly .st-tag {
   flex: none;
   align-items: baseline;
   height: 56px;
-  /* (the number's own air above its figures and under its foot taken back: the bar no taller than what it shows; user
-     Dec 1, "plenty height above the top %") */
-  margin: -6px 0 -8px;
+  /* (the number's own air under its foot taken back, its air above kept: the handle and the number apart, user Dec 1, "too
+     cramped", after "plenty height above the top %") */
+  margin: 0 0 -8px;
   transition: opacity 220ms cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
