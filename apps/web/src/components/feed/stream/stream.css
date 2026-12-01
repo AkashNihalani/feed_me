@@ -112,8 +112,9 @@ html.light .fm-stream {
   opacity: 1;
 }
 
-/* one from the cache (PostMedia): no develop */
-.st-img[data-instant] {
+/* one from the cache (PostMedia): no develop; nor any in a phone Day (DayLayer): there as it loads */
+.st-img[data-instant],
+.st-day-deck .st-img {
   transition: none;
 }
 
@@ -498,6 +499,16 @@ html.light .st-bone {
 @keyframes st-sink {
   0%, 4% { opacity: 0; }
   100% { opacity: 0.34; }
+}
+
+/* a cover's reading: shut, it stands on its picture, at its foot; open, the rest comes up from the dock (PostCell moves
+   it from the one place to the other: setRead measures both) */
+.st-pocket-cover {
+  bottom: var(--st-pocket-shut, 0px);
+}
+
+.st-cell[data-read] .st-pocket-cover {
+  bottom: var(--st-pocket-open, 0px);
 }
 
 /* a phone card's picture under the status bar (PostCell): a soft shade for the clock, strongest at the screen's edge and
@@ -909,6 +920,44 @@ html[data-theme-reveal] .fm-stream {
   }
 }
 
+/* a reading's row swapped whole, in place (DayBand RowSwap): quick, the way the number's figures roll; down for an earlier
+   post */
+.sd-row-in {
+  animation: sd-row-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.sd-row-out {
+  animation: sd-row-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.sd-row-in[data-dir='-1'] {
+  animation-name: sd-row-in-down;
+}
+
+.sd-row-out[data-dir='-1'] {
+  animation-name: sd-row-out-down;
+}
+
+@keyframes sd-row-in {
+  from { opacity: 0; transform: translate3d(0, 0.5em, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes sd-row-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(0, -0.5em, 0); }
+}
+
+@keyframes sd-row-in-down {
+  from { opacity: 0; transform: translate3d(0, -0.5em, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes sd-row-out-down {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(0, 0.5em, 0); }
+}
+
 @keyframes st-swap-in {
   from { opacity: 0; transform: translate3d(0, 0.32em, 0); }
   to { opacity: 1; transform: none; }
@@ -975,18 +1024,207 @@ html[data-theme-reveal] .fm-stream {
   transition: none;
 }
 
+/* ── a phone's Day as a pager (DayLayer): the posts stacked, one on screen, the next coming up over it under the finger,
+   the one in view drifting up a little slower and darkening a touch (the desktop Day's way); the step ends as the
+   compositor's own animation. Never a scroller: Safari moved one only in step with the page, every busy moment of the
+   page a stall in the swipe (filmed Nov 29). Up and down are the Day's own (no pan); sideways stays the browser's, for a
+   carousel's slides in their own scroller ── */
 .st-day-deck {
   position: absolute;
   inset: 0;
-  overflow-x: hidden;
-  overflow-y: scroll;
-  overscroll-behavior: contain;
-  scroll-snap-type: y mandatory;
-  scrollbar-width: none;
+  overflow: hidden;
+  touch-action: pan-x;
+  /* (the pages' own stacking stays inside: a move's flying number, in the layer over the deck, went under the pages,
+     which stand at their places, so it never showed flying in, Nov 30) */
+  isolation: isolate;
+}
+
+.st-day-page {
+  position: absolute;
+  inset: 0;
+}
+
+.st-day-page[data-live] {
+  will-change: transform;
+}
+
+/* the curtain (DayLayer, place): a page's window and the picture held in place inside it, and its hem, a strip of its
+   own blur soft at both edges (the window's hard foot under its middle) */
+.st-day-clip,
+.st-day-inner {
+  position: absolute;
+  inset: 0;
+}
+
+.st-day-clip {
+  overflow: hidden;
+}
+
+/* (layers of their own only for the pages a swipe moves now: the one in view and either side, DayLayer data-live;
+   every page of the deck promoted was seven screens of layers, each picture several times over) */
+.st-day-page[data-live] > .st-day-clip,
+.st-day-page[data-live] > .st-day-clip > .st-day-inner {
+  will-change: transform;
+}
+
+.st-day-hem {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  /* (the one in view's: thickest at the edge (62% down it), melting up into its picture and on down over the one under) */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.35) 20%, rgb(0 0 0 / 0.8) 42%, #000 58%, #000 64%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgb(0 0 0 / 0.35) 20%, rgb(0 0 0 / 0.8) 42%, #000 58%, #000 64%, rgb(0 0 0 / 0.55) 80%, transparent 100%);
+}
+
+/* (the one under it's: its own blur from the edge, sharpening down into its picture) */
+.st-day-hem[data-under] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 12%, rgb(0 0 0 / 0.7) 36%, rgb(0 0 0 / 0.3) 64%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 12%, rgb(0 0 0 / 0.7) 36%, rgb(0 0 0 / 0.3) 64%, transparent 100%);
+}
+
+.st-day-page[data-live] > .st-day-hem,
+.st-day-page[data-live] > .st-day-hem > span {
+  will-change: transform;
+}
+
+/* (diffuse, strip: the coming post rises out of a haze of its own colours, DayLayer PageHaze; stack: out of a soft dark
+   fall. Either grows out of its top edge as it comes, scaled from its foot: none of it at rest) */
+.st-page-haze {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  -webkit-mask-image: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.82) 18%, rgb(0 0 0 / 0.45) 48%, rgb(0 0 0 / 0.14) 76%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, rgb(0 0 0 / 0.82) 18%, rgb(0 0 0 / 0.45) 48%, rgb(0 0 0 / 0.14) 76%, transparent 100%);
+}
+
+.st-page-edge {
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.28), rgb(0 0 0 / 0.1) 45%, rgb(0 0 0 / 0));
+}
+
+/* (a cover in the pager has no corners of its own: a coming post's rounded top showed its notches over the one in view) */
+.st-day-deck .st-cell,
+.st-day-deck .st-cell > [data-layer],
+.st-day-deck .st-cell > [data-depth-dim] {
+  border-radius: 0;
+}
+
+/* a carousel's dots on every cover, not only once swiped (the cards' own reading that said so is the band's now) */
+.st-day-deck .st-card-dots {
+  opacity: 1;
+}
+
+/* (no scroll-linked yield: the pager poses the pages itself) */
+.st-day-deck .st-cell[data-depth],
+.st-day-deck .st-cell[data-depth] > [data-depth-dim] {
+  animation: none;
+}
+
+/* (a card's own reading off: the Day's one is the band at the foot, DayBand) */
+.st-day-deck .st-cell > [data-layer="chrome"] {
+  visibility: hidden;
+}
+
+/* the band: one reading over the pages, its ground a soft fall to dark at the foot, the same on every post */
+.st-day-band {
+  /* (over every page, under the reel: DayReel stands at 50000) */
+  z-index: 40000;
+  height: calc(var(--st-band-foot, 0px) + var(--st-band-fall, 220px));
+}
+
+/* (the column's box: the screen's height up from the layer's foot, everything under the band's foot gone through a
+   soft edge, so the rest of a reading rises out of the foot and sinks back into it, never cut at a line) */
+.st-day-band-clip {
+  height: 100vh;
+  -webkit-mask-image: linear-gradient(to top, transparent calc(var(--st-band-foot) - var(--st-band-fog)), #000 var(--st-band-foot));
+  mask-image: linear-gradient(to top, transparent calc(var(--st-band-foot) - var(--st-band-fog)), #000 var(--st-band-foot));
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.st-day-band-col {
+  will-change: transform;
+}
+
+/* the open reading's ground: risen with it, its top edge soft over the picture */
+.st-day-band-ground {
+  background: linear-gradient(to bottom, rgb(12 12 14 / 0), rgb(12 12 14 / 0.7) 44px, rgb(12 12 14 / 0.86) 110px);
+}
+
+.st-day-band::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.34) 45%, rgb(0 0 0 / 0));
 }
 
 .st-day-deck::-webkit-scrollbar {
   display: none;
+}
+
+/* the swipe back (DayLayer, next motion): the ground under the cover as a finger takes it home, lifting off the grid as
+   it goes, and the disc at the screen's edge: dark and coming in with the finger, solid white once letting go goes home */
+.st-back-shade {
+  position: absolute;
+  inset: 0;
+  background: rgb(20 20 22);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.st-back-cue {
+  position: absolute;
+  left: 14px;
+  width: 48px;
+  height: 48px;
+  z-index: 100001;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-64px, 0px, 0px);
+  will-change: transform, opacity;
+}
+
+.st-back-disc {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(20 20 22 / 0.62);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.42);
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.st-back-cue[data-armed] .st-back-disc {
+  color: #141416;
+  background: #fff;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.32);
+}
+
+/* the tile a swipe back goes home to: ringed from the finger's first move, solid once letting go takes it there */
+/* (the page's ink: dark on the light grid, light on the dark one) */
+.st-back-ring {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgb(var(--fm-fg-rgb) / 0.4), 0 0 0 7px rgb(var(--fm-fg-rgb) / 0.06);
+  will-change: opacity;
+}
+
+.st-back-ring[data-armed] {
+  box-shadow: 0 0 0 3px rgb(var(--fm-fg-rgb) / 0.95), 0 0 0 9px rgb(var(--fm-fg-rgb) / 0.12);
 }
 
 /* one a card, where it rests */
@@ -998,4 +1236,193 @@ html[data-theme-reveal] .fm-stream {
   scroll-snap-align: start;
   scroll-snap-stop: always;
   pointer-events: none;
+}
+
+/* ── a phone's Day reel (DayReel): the quick scroll the dock's swipe up opens. Its ground, the big preview and its words,
+   and the column of thumbnails swelling past the preview's line. Transform and opacity only; nothing blurred ── */
+.dr-ground {
+  background: rgb(14 14 16);
+}
+
+/* (no shadow: one drawn under each new preview, 70px soft, was a heavy frame on every step of the run, and on the reel's
+   near-black ground it never showed) */
+.dr-box .dr-pic {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #1d1d21;
+  will-change: transform;
+}
+
+.dr-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.dr-words {
+  pointer-events: none;
+  color: #fff;
+}
+
+/* the day on the line, over the preview: its name big, its date and how long ago under it (rolled over, DayBand
+   RowSwap, as the run crosses into another day) */
+.dr-when {
+  pointer-events: none;
+  color: #fff;
+}
+
+.dr-when-name {
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.dr-when-date {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: rgb(255 255 255 / 0.62);
+}
+
+/* a day's first post in the column: its weekday and date, beside it */
+.dr-day {
+  left: 0;
+  width: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+  color: #fff;
+  will-change: transform;
+}
+
+.dr-day b {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: rgb(255 255 255 / 0.6);
+}
+
+.dr-day i {
+  margin-top: 3px;
+  font-size: 18px;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dr-num {
+  display: flex;
+  align-items: baseline;
+  font-size: 68px;
+  font-weight: 900;
+  line-height: 0.86;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dr-num.dr-win {
+  color: var(--fm-accent-bright, var(--fm-accent));
+}
+
+.dr-top {
+  margin-right: 0.22em;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.dr-pct {
+  margin-left: 0.03em;
+  font-size: 30px;
+}
+
+.dr-wait {
+  font-size: 44px;
+  letter-spacing: -0.03em;
+}
+
+.dr-meta {
+  margin-top: 12px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: rgb(255 255 255 / 0.62);
+}
+
+.dr-slot {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #26262b;
+  transform-origin: 100% 50%;
+  will-change: transform;
+}
+
+.dr-slot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  -webkit-user-drag: none;
+}
+
+.dr-slot[data-blank] img {
+  visibility: hidden;
+}
+
+.dr-slot.dr-on {
+  z-index: 1;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.dr-slot[data-win]::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--fm-accent);
+}
+
+/* a phone's Day covers take a long press (the reel): never the picture's own menu, never a selection */
+.st-day-layer img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+.st-day-layer {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* a phone's Day cover's blur (PostMedia Blur): grown a little past the card's edges so its own soft rim never shows, and
+   up whole once drawn (a picture seen before has it at once) */
+/* (a blur fetched after its card was drawn comes in quickly; one made from a picture already here is there at once) */
+.st-blur {
+  transform: scale(1.12);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.st-blur[data-ready] {
+  opacity: 1;
+}
+
+/* a cover's blur made ready while its Day layer is still unseen (the way in laid but not shown): there at once when it
+   shows, never fading in under the move (DayLayer) */
+.st-day-layer[data-unseen] .st-blur {
+  transition: none;
 }

@@ -1,0 +1,1859 @@
+/* ─────────────────────────────────────────────────────────────
+   DAY STAGE (DayStage.tsx): a phone's Day on the browser's own
+   scroll. Nothing on a page is blurred, masked or animated by CSS:
+   the pages lie one under another and the browser moves them; the
+   moves in and out are WAAPI on transform and opacity. The one
+   thing that samples what is under it is the reading's glass, the
+   dock's own.
+   ───────────────────────────────────────────────────────────── */
+
+.sd-stage {
+  /* the surface a post stands on: the app's own, light or dark as the app is (seen round a post shown whole, and under
+     the moves) */
+  --sd-surface: var(--fm-page);
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  overflow: hidden;
+  contain: layout paint;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  /* (no pinch zoom of the browser's anywhere on the Day: two fingers are the stage's, and Safari's tab overview, which a
+     pinch in at the page's least zoom opened, user Nov 30, never comes) */
+  touch-action: pan-y;
+}
+
+/* the one ground of the Day (the surface). (Drawn as a picture of its colour, not a colour: Safari fills the strip under its
+   own toolbar with the colour of a layer on the screen's foot, and took the ground's white while the ground was still
+   all but clear as a post set off, the strip flashing white, filmed Dec 1) */
+.sd-ground {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(var(--sd-surface), var(--sd-surface));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sd-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* (up and down are the browser's; sideways is the way back, the stage's own) */
+  touch-action: pan-y;
+}
+
+.sd-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sd-content {
+  position: relative;
+}
+
+/* one snap point a post, where its page rests (short, so a snap can only rest on it) */
+.sd-mark {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  pointer-events: none;
+}
+
+/* A post's page: a box from the run's top to its own page's foot (DayStage sets its height), its light (.sd-lit) and its
+   post (.sd-pg) one over the other in it. Filling the screen they stand at the box's foot, the page's place, and the
+   one in view and the next go up and down together under the finger */
+.sd-w {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: grid;
+  grid-template-rows: 100%;
+  pointer-events: none;
+}
+
+.sd-pg {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
+  transform-origin: 50% 50%;
+  pointer-events: auto;
+  /* (a picture of its colour, never a colour: Safari fills the strips over the clock and under its toolbar with the
+     colour of a box on the screen's edges, as the ground's did, Dec 1) */
+  background-image: linear-gradient(var(--sd-surface), var(--sd-surface));
+}
+
+/* Shown whole: both pinned at the run's top (sticky), the post in view over the next, every light under every post: a
+   swipe lifts the post in view off the next, which waits in the frame above the reading (user, Nov 30: "the curtain
+   reveal from within frame above percentage… not from down every time"). The scroll itself shows the next post as the
+   lift begins (hidden at rest: a bigger one would show round the card in view) and crosses the lights over, no script
+   while it moves. (A browser without scroll-driven animations keeps the posts moving together) */
+/* (data-curtain: the run laid so, set with data-fit but, through a pinch's change, only once the move is over: every
+   page pinned anew at its start held the move's first frames on a phone) */
+@supports (animation-timeline: scroll()) {
+  .sd-stage[data-curtain] .sd-pg,
+  .sd-stage[data-curtain] .sd-lit {
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
+
+  /* the post coming up from under: from a little back and faint, to its place as the one over it lifts */
+  .sd-stage[data-curtain] .sd-reveal {
+    animation: sd-under linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: var(--sd-in) var(--sd-at);
+  }
+
+  /* the post lifting off: going back a little as it goes, so the one under is what the eye is given */
+  .sd-stage[data-curtain] .sd-leave {
+    animation: sd-away linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: var(--sd-at) var(--sd-out);
+  }
+
+  /* its light: turning with the finger over the whole swipe, coming up as its card is uncovered and going down as it
+     lifts off, full only at rest (user, Dec 1: the glow "being there already on swipe… feels too sudden and abrupt";
+     it was whole a seventh of the way in) */
+  .sd-stage[data-curtain] .sd-glow,
+  .sd-stage[data-curtain] .sd-halo {
+    animation: sd-light-turn linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: var(--sd-in) var(--sd-out);
+  }
+
+  /* (every post but the one in view and the one either side hidden: those three are all a swipe can bring (DayStage marks
+     them, data-near, at rest and as a swipe comes within a step of its next rest). Shown whole while any swipe ran, the
+     post after the next one stood round the next as it came up and went as the swipe landed, "kills the whole scrolling
+     animation", user Dec 1. The one either side sits at rest wholly behind the one in view (its size from under it,
+     --sd-s0), so it is there with no fade, as the finger sets off, and the page marks nothing then. A run newly laid keeps
+     them hidden a few frames: WebKit draws the pages pinned before the scroll's animations take hold, filmed Dec 1) */
+  .sd-stage[data-curtain] .sd-w:not([data-here]):not([data-near]) .sd-reveal,
+  .sd-stage[data-curtain] .sd-w:not([data-here]):not([data-near]) .sd-glow,
+  .sd-stage[data-curtain] .sd-w:not([data-here]):not([data-near]) .sd-halo {
+    opacity: 0;
+  }
+}
+
+.sd-leave {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+/* (only going back a little: never see-through, user Nov 30 "don't add transparent") */
+@keyframes sd-away {
+  0% { transform: translate3d(0px, 0px, 0px) scale(1); }
+  100% { transform: translate3d(calc(var(--sd-cx) * 0.06), calc(var(--sd-cy) * 0.06), 0px) scale(0.94); }
+}
+
+/* (eased at both ends of each half: flat round rest, where WebKit paints a scroll's animation a little off with Safari's
+   bar folded, and no edge where it starts) */
+@keyframes sd-light-turn {
+  0% { opacity: 0; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  50% { opacity: 1; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  100% { opacity: 0; }
+}
+
+/* (the post waiting under the one lifting off: hidden at rest, a little back, coming up to its place as it is
+   uncovered: a card under a card, never a wipe. About the card's middle: the box's origin is its corner) */
+.sd-reveal {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+/* (no fade: WebKit works a scroll's animation out on the page, which falls behind the finger now and then, round its lift
+   especially, and the card under flashed pale for a frame or two, filmed Dec 1. Shown whole instead, from under the one
+   over it: data-near) */
+@keyframes sd-under {
+  0% { transform: translate3d(calc(var(--sd-cx) * (1 - var(--sd-s0, 0.9))), calc(var(--sd-cy) * (1 - var(--sd-s0, 0.9))), 0px) scale(var(--sd-s0, 0.9)); }
+  100% { transform: translate3d(0px, 0px, 0px) scale(1); }
+}
+
+/* shown whole, and through a pinch: the post's own box is clear, the surface under it the Day's ground */
+.sd-stage[data-fit] .sd-pg,
+.sd-stage[data-pinch] .sd-pg {
+  background: transparent;
+}
+
+/* shown whole: the light the card throws on the surface round it (DayStage Glow), over the Day's ground: simply there
+   with its card (user, Nov 30: "keep glow instant"), its opacity carried by the moves in and out (no transition here) */
+.sd-lit {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% calc(var(--sd-room-top) + var(--sd-room-h) / 2);
+  will-change: opacity, transform;
+}
+
+.sd-stage[data-fit] .sd-lit {
+  opacity: 1;
+}
+
+.sd-glow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  will-change: transform;
+}
+
+/* the window the picture is seen through, and the picture's own layer in it (the moves open one and counter-draw the
+   other, so the picture never stretches) */
+.sd-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+.sd-in {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+/* On layers of their own for good, the picture as the image itself (WebKit lays an <img> on its layer as it is, never
+   drawn again): a pinch scales the picture's frame every touch, and a frame holding the picture painted in it was drawn
+   again at each new scale, the "choppy as hell" pinch on a phone (user, Nov 30). The page's surface and its light the
+   same: a pinch fades them every touch */
+.sd-in,
+.sd-img {
+  will-change: transform;
+}
+
+/* the card: the picture's box, its corners rounded by clipping it (always: filling the screen they lie off it; shown
+   whole and through a pinch they round the card). The picture in it is plain: nothing drawn on it, so WebKit hands it
+   to the screen as it is and a pinch only scales it */
+.sd-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 18px;
+  pointer-events: none;
+}
+
+.sd-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  max-width: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* a page a move or the swipe back carries, alone: the posts under it unseen till it lands or springs back */
+.sd-stage[data-alone] .sd-w:not([data-at]) {
+  visibility: hidden;
+}
+
+/* a reel's preview over its cover, shown from its first drawn frame */
+.sd-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 180ms linear;
+  pointer-events: none;
+}
+
+.sd-video[data-playing] {
+  opacity: 1;
+}
+
+/* a carousel's slides: sideways in the browser's own scroll, one a swipe */
+.sd-slides {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-x pan-y;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sd-slides::-webkit-scrollbar {
+  display: none;
+}
+
+.sd-slide {
+  position: relative;
+  flex: 0 0 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* each slide on a card the cover's box and corners (DayStage Slides lays it with the cover's), the picture plain in it.
+   (No layer of its own each, as there were for a per-touch pinch: thirteen screen-sized layers to a carousel, and its
+   swipes ran at ~45 frames a second on the iPhone sim, Dec 1) */
+.sd-slide-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 18px;
+  pointer-events: none;
+}
+
+.sd-slide-card img,
+.sd-slide-card video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* (a slide shows once it is whole and decoded: the cover under the first meanwhile) */
+.sd-slide-card img:not([data-ready]) {
+  visibility: hidden;
+}
+
+/* shown whole: a reel's clip in the room between the clock and the reading */
+.sd-stage[data-fit] .sd-video {
+  top: var(--sd-room-top);
+  height: var(--sd-room-h);
+  left: var(--sd-room-left);
+  width: var(--sd-room-w);
+  object-fit: contain;
+}
+
+.sd-dots {
+  will-change: transform;
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.sd-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.42;
+  transition: opacity 160ms linear;
+}
+
+.sd-dots i[data-on] {
+  opacity: 1;
+}
+
+/* the dots over the picture above the reading filling the screen, on the card's foot shown whole (one row or the other,
+   swapped as the change of view sets off, the card's row moving with it) */
+.sd-dots-card .sd-dots {
+  bottom: 12px;
+}
+
+.sd-dots-card .sd-dots i {
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.35);
+}
+
+.sd-stage:not([data-fit]) .sd-dots-card,
+.sd-stage[data-fit] .sd-dots:not(.sd-dots-card .sd-dots) {
+  visibility: hidden;
+}
+
+/* Kept on layers of their own for the stage's whole life: each one fades in or out with a move, and WebKit, letting a
+   piece off its layer as its animation ends, drew it again from scratch: the reading went for 3 frames just after a post
+   landed (filmed Nov 30, iPhone 17 Pro sim) */
+.sd-ground,
+.sd-stage .st-day-band {
+  will-change: opacity, transform;
+}
+
+/* (the band's own vignette over the post: none; the reading stands on its glass, or on the surface) */
+.sd-stage .st-day-band::before {
+  display: none;
+}
+
+/* The reading's glass over a post filling the screen: the dock's own frosted glass (globals.css tokens), a rounded pill
+   off the screen's sides round the line and the number, one size on every post. Its own layer beside the band's (in
+   the band's, a backdrop root with its fade and its soft-edged clip, WebKit blurs nothing). Gone shown whole (the
+   surface is the ground), under the open sheet and the quick scroll; in and out with the reading in every move */
+.sd-stage {
+  --sd-pill-bg: rgb(255 255 255 / 0.58);
+}
+
+.sd-stage:not([data-light]) {
+  --sd-pill-bg: rgb(10 10 12 / 0.6);
+}
+
+.sd-pill {
+  position: absolute;
+  z-index: 39999;
+  border-radius: 34px;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--fm-glass-blur)) saturate(var(--fm-glass-saturate));
+  backdrop-filter: blur(var(--fm-glass-blur)) saturate(var(--fm-glass-saturate));
+  background: var(--sd-pill-bg);
+  /* (its rim, the chrome's, drawn inside it: no shadow round a blurred layer) */
+  box-shadow:
+    inset 0 0 0 1px var(--fm-chrome-border),
+    inset 0 1px 0 var(--fm-chrome-border-top);
+  will-change: transform, opacity;
+  transition: opacity 200ms linear;
+}
+
+.sd-stage[data-fit] .sd-pill,
+.sd-stage[data-reel] .sd-pill {
+  opacity: 0;
+}
+
+/* (a finger or a move setting it, or the open reading carrying it up into its sheet: no transition of its own) */
+.sd-stage[data-pinch] .sd-pill,
+.sd-stage[data-alone] .sd-pill,
+.sd-stage[data-open] .sd-pill {
+  transition: none;
+}
+
+/* the words in from the glass's sides; the line and the number one height on every post ("Measuring" as tall as a
+   number: the glass never changes size from post to post, user Nov 30) */
+.sd-stage .st-day-band-col {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+.sd-stage .st-band-line {
+  height: 24px;
+  align-items: center;
+}
+
+.sd-stage .st-band-number {
+  height: 60px;
+  align-items: end;
+}
+
+.sd-stage .st-band-wait {
+  padding-bottom: 6px;
+  font-size: 34px;
+}
+
+/* (no shadow round the letters: they stand on the glass, the surface or the sheet) */
+.sd-stage .st-day-band-col,
+.sd-stage .st-day-band-col * {
+  text-shadow: none !important;
+}
+
+/* ── shown whole: a card on the app's own surface, lit by its colours ── */
+
+/* ── the words as the app's: ink on the light theme (the glass, the surface, the sheet alike), white on the dark ── */
+
+.sd-stage[data-light] .st-day-band-col [class*='text-white'],
+.sd-stage[data-light] .st-day-band-col .text-white {
+  color: rgb(var(--fm-fg-rgb));
+}
+
+.sd-stage[data-light] .st-day-band-col [class*='text-white/'] {
+  color: rgb(var(--fm-fg-rgb) / 0.6);
+}
+
+/* (a red pill keeps its white words) */
+.sd-stage[data-light] .st-day-band-col [class*='bg-[var(--fm-accent)]'] {
+  color: #fff;
+}
+
+.sd-stage[data-light] .st-day-band-col [class*='border-white'] {
+  border-color: rgb(var(--fm-fg-rgb) / 0.12);
+}
+
+.sd-stage[data-light] .st-day-band-col .st-strip {
+  background: rgb(var(--fm-fg-rgb) / 0.07);
+}
+
+.sd-stage[data-light] .st-day-band-col .st-glide > span:first-child {
+  background: rgb(var(--fm-fg-rgb) / 0.12);
+}
+
+.sd-stage[data-light] .st-day-band-col .st-seg[aria-checked='true'] {
+  color: rgb(var(--fm-fg-rgb));
+}
+
+/* the days not read yet: dim, still readable */
+.sd-stage[data-light] .st-day-band-col .st-seg[aria-disabled='true'] {
+  color: rgb(var(--fm-fg-rgb) / 0.34);
+}
+
+.sd-stage:not([data-light]) .st-day-band-col .st-seg[aria-disabled='true'] {
+  color: rgb(255 255 255 / 0.42);
+}
+
+/* (the way to the post on the open sheet: ink on the light, white on the dark) */
+.sd-stage[data-light] .st-day-band-col a.bg-white {
+  background: rgb(var(--fm-fg-rgb));
+  color: #fff;
+}
+
+/* a carousel's dots under a card on the light surface */
+
+/* the quick scroll (DayReel) on the app's own surface too, its words the band's: they hand over to each other in place */
+.sd-stage[data-light] .dr-ground {
+  background: linear-gradient(var(--fm-page), var(--fm-page));
+}
+
+.sd-stage[data-light] .dr-words,
+.sd-stage[data-light] .dr-words [class*='text-white'] {
+  color: rgb(var(--fm-fg-rgb));
+}
+
+.sd-stage[data-light] .dr-words [class*='text-white/'] {
+  color: rgb(var(--fm-fg-rgb) / 0.6);
+}
+
+.sd-stage[data-light] .dr-words [class*='bg-[var(--fm-accent)]'] {
+  color: #fff;
+}
+
+.sd-stage[data-light] .dr-slot,
+.sd-stage[data-light] .dr-box .dr-pic {
+  background: rgb(var(--fm-fg-rgb) / 0.08);
+}
+
+.sd-stage[data-light] .dr-when,
+.sd-stage[data-light] .dr-day {
+  color: rgb(var(--fm-fg-rgb));
+}
+
+.sd-stage[data-light] .dr-when-date,
+.sd-stage[data-light] .dr-day b {
+  color: rgb(var(--fm-fg-rgb) / 0.6);
+}
+
+.sd-stage[data-light] .dr-slot.dr-on {
+  box-shadow: 0 0 0 2px rgb(var(--fm-fg-rgb));
+}
+
+/* ── the rest of a reading (a tap): the whole reading risen on a solid sheet, never text on the picture ── */
+
+.sd-stage {
+  --sd-sheet: #1b1b1e;
+}
+
+.sd-stage[data-light] {
+  --sd-sheet: var(--fm-surface, #fff);
+}
+
+/* (one sheet behind the reading's every line, the number and its strip included: the more's own ground is not used) */
+.sd-stage .st-day-band-ground {
+  display: none;
+}
+
+.sd-stage .st-day-band-sheet {
+  border-radius: 26px 26px 0 0;
+  background: var(--sd-sheet);
+  opacity: 0;
+  will-change: opacity;
+}
+
+/* (its opacity set on the column's own clock as it rises and sinks, DayBand: never a transition of its own) */
+.sd-stage [data-day-band][data-open] .st-day-band-sheet {
+  opacity: 1;
+}
+
+/* (open, the reading on its sheet needs no shadow round its letters) */
+.sd-stage [data-day-band][data-open] .st-day-band-col {
+  text-shadow: none;
+}
+
+/* a move or the swipe back carries the picture alone (and its light): the page's surface round it is the Day's ground,
+   which lifts off the grid on its own */
+.sd-stage[data-alone] .sd-pg {
+  background: transparent;
+}
+
+/* ── the swipe back's cue: the app's glass at the screen's edge, in with the finger; full (the app's ink) once letting
+   go goes home. DayStage moves it (transform, opacity); nothing else moves till then ── */
+.sd-back-cue {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  z-index: 40001;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-top: -23px;
+  border-radius: 999px;
+  pointer-events: none;
+  color: rgb(var(--fm-fg-rgb));
+  -webkit-backdrop-filter: blur(var(--fm-glass-blur)) saturate(var(--fm-glass-saturate));
+  backdrop-filter: blur(var(--fm-glass-blur)) saturate(var(--fm-glass-saturate));
+  background: var(--sd-pill-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--fm-chrome-border),
+    inset 0 1px 0 var(--fm-chrome-border-top);
+  opacity: 0;
+  transform: translate3d(-62px, 0px, 0px);
+  will-change: transform, opacity;
+  transition: background-color 140ms ease, color 140ms ease, scale 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sd-back-cue[data-armed] {
+  color: var(--fm-page);
+  background: rgb(var(--fm-fg-rgb));
+  scale: 1.08;
+}
+
+/* (the rest of the reading, shut under the number, never seen through the soft foot: the foot's soft edge kept inside
+   the gap over the rest, user Nov 30 "peeking figures" with Safari's toolbar folded) */
+.sd-stage .st-day-band {
+  --st-band-fog: 16px !important;
+}
+
+/* a post gone home: its tile's own marks (its number, the shade under it, a winner's ring) come in softly, whenever the
+   grid draws them (DayStage adds a rule for that post's tile for a moment after the picture lands) */
+@keyframes sd-marks-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── the floating Day (?day=float, user Dec 1: "the wall itself… plucks out a post and readings float with cool glow from
+   the post"): the grid stays where it was under a frost (the dock's glass, over the whole screen), the post lifted off
+   it (its tile a hole in the wall while it floats), the reading the Day's dock: the same glass pill in both views ── */
+
+/* (Dec 1, later: the frosted wall went. Seen through it, the hole the post left hopped from tile to tile as the posts
+   went by, "distracting"; the way in is now the camera going into the post (DayStage: the wall zooms with the picture)
+   and the Day's ground is the app's own surface, solid, coming over the wall as it leaves the frame. The glass floats
+   only where the reading is) */
+
+/* the glass moved by its corner as it grows out of the dock and goes back into it */
+
+.sd-stage[data-float] .sd-pill {
+  transform-origin: 50% 50%;
+}
+
+/* gone home: the glass alone stays, in the dock's shape and place, till the dock is back over it */
+.sd-stage[data-gone] > :not(.sd-pill) {
+  visibility: hidden;
+}
+
+/* the dock back as the glass hands over to it: its glass at once, its words quickly (never faded in from nothing) */
+/* (its own fade back in played as already over, never switched off: switched off, it started from nothing the moment the
+   hold was let go of, the dock blinking 600 ms after landing) */
+html[data-fm-dock-catch] .fm-dock:not([data-away]) .fm-dock-glass::before,
+html[data-fm-dock-catch] .fm-dock:not([data-away]) .fm-dock-glass::after,
+html[data-fm-dock-catch] .fm-dock:not([data-away]) .fm-dock-bar > :not(.fm-dock-glass) {
+  animation-delay: -10s;
+}
+
+/* the dock on screen through a Day's move in or out, though the Feed has it stood down (DayStage: it sinks away under
+   Safari's bar as a post opens, and rises back into its place as it goes home) */
+html[data-fm-dock-moving] .fm-dock[data-away] {
+  visibility: visible;
+}
+
+/* the reading is the way back: it gives under the finger, as a button does, and comes back as it lets go (on the Day's
+   own curve, from rest: a quick start put the whole dip in one frame, filmed Dec 1; a tap home keeps it pressed as it
+   sinks) */
+.sd-stage[data-float] .sd-pill {
+  transition:
+    opacity 200ms linear,
+    scale 200ms cubic-bezier(0.32, 0, 0.15, 1);
+}
+
+.sd-stage[data-float] .st-day-band-col {
+  transform-origin: 50% 48px;
+  transition: scale 200ms cubic-bezier(0.32, 0, 0.15, 1);
+}
+
+/* (no dip under a finger that lands: the bar, as the dock, answers only what it does, user Dec 1: "make the dock itself
+   more solid… it contracts on touch") */
+
+
+/* (the post in view's own layer, made while it is at rest: one made as the finger lands, or moves, was a frame's work on the
+   iPhone, Dec 1. Its light has one already) */
+.sd-stage[data-float] .sd-w[data-here] .sd-pg {
+  will-change: transform, opacity;
+}
+
+/* the bar (DayStage: barCheck; user, Dec 1: "bold buttons almost brutalist but luxury and minimal… under the dock and revealed
+   on swipe… a back button big and text below"): a sideways scroller of the browser's own the glass's own size and place
+   (one that takes no touch of its own is never scrolled by Safari, tried Dec 1). Its track is the screen's width and BAR_REVEAL more either side; the reading
+   sits on its seat in the middle; at either end a clip the bar's own height holds a button pinned (sticky) to the screen's
+   edge, so the bar slid aside uncovers a button that never moves: under it, not dragged along with it. One snap at rest
+   and one at each end, short marks so a snap rests on nothing else */
+.sd-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 39999;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* (the reading's sheet open: the box lets it rise past the glass, the scroll held as a transform; DayStage onOpen) */
+.sd-bar[data-free] {
+  overflow: visible;
+}
+
+.sd-bar[data-free] .sd-bar-track {
+  transform: translate3d(calc(var(--sd-reveal) * -1), 0, 0);
+}
+
+.sd-bar::-webkit-scrollbar {
+  display: none;
+}
+
+/* (not floating, the bar has no sides: held at its rest) */
+.sd-stage:not([data-float]) .sd-bar {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sd-bar-track {
+  position: relative;
+  height: 100%;
+  width: calc(100% + var(--sd-reveal));
+}
+
+.sd-bar[data-more] .sd-bar-track {
+  width: calc(100% + var(--sd-reveal) * 2);
+}
+
+.sd-bar-mark {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  pointer-events: none;
+}
+
+.sd-bar:not([data-more]) .sd-bar-mark[data-more],
+.sd-bar:not([data-more]) .sd-bar-under[data-side='more'] {
+  display: none;
+}
+
+.sd-bar-seat {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sd-bar-under {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--sd-reveal);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.sd-bar-hold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+}
+
+.sd-bar-under[data-side='more'] .sd-bar-hold {
+  justify-content: flex-end;
+}
+
+/* the button: a solid block the glass's height, square-shouldered and heavy, its mark big and its word under it in
+   capitals; the way home in the app's one red, more of the post in ink */
+.sd-act {
+  position: sticky;
+  flex: none;
+  box-sizing: border-box;
+  width: calc(var(--sd-reveal) - 20px);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 26px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* (uncovered, an ink outline, its mark and word in ink, the mark travelling across it with the bar's own scroll; taken, it
+   floods from its mark with its colour (the way home the app's red, more of the post ink) and its words turn white, played
+   out whole however quick the swipe was: DayStage confirm. Clips, never hides: a box hiding its overflow is a scroller of
+   its own, and the mark's scroll animation took it, which never moves, for the bar's) */
+.sd-act {
+  overflow: clip;
+  color: var(--fm-fg);
+  box-shadow: inset 0 0 0 2px rgb(var(--fm-fg-rgb) / 0.88);
+}
+
+/* (the words white the moment the flood reaches them, in one step: a colour glided from ink to white went grey on the
+   red for a few frames, filmed Dec 1) */
+.sd-act[data-go] {
+  transition: color 0ms linear 110ms;
+}
+
+.sd-act-face {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* (a circle just wide enough to cover the block's far corners from the mark (the block 108 × 120, the mark 40% down), so
+   its spread is seen over the whole flood, never most of it in a frame: 260 wide covered it in one, filmed Dec 1) */
+.sd-act-flood {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 196px;
+  height: 196px;
+  margin: -98px 0 0 -98px;
+  border-radius: 50%;
+  transform: scale(0);
+  will-change: transform;
+}
+
+/* (the way home's: from where its arrow's tail stood, as the arrow is fired off) */
+.sd-act[data-side='back'] .sd-act-flood {
+  left: 74%;
+  width: 236px;
+  height: 236px;
+  margin: -118px 0 0 -118px;
+  background: var(--fm-accent);
+}
+
+.sd-act[data-side='back'][data-go] {
+  transition-delay: 170ms;
+}
+
+.sd-act[data-side='more'] .sd-act-flood {
+  background: var(--fm-fg);
+}
+
+.sd-act[data-go] .sd-act-flood {
+  transform: scale(1);
+}
+
+.sd-act[data-side='back'][data-go] {
+  color: #fff;
+}
+
+.sd-act[data-side='more'][data-go] {
+  color: var(--fm-page);
+}
+
+.sd-act-mark {
+  flex: none;
+  display: block;
+  will-change: transform;
+}
+
+/* the way home's arrow (DayStage BackMark): its shaft 54 long from its tail at the right, shown a stub (0.3) at rest and
+   drawn out to its length as the bar is slid off, its head riding the shaft's end; heavy, square, in the block's ink */
+.sd-arrow {
+  position: relative;
+  display: block;
+  width: 60px;
+  height: 28px;
+  flex: none;
+  will-change: transform;
+}
+
+.sd-arrow-shaft {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 54px;
+  height: 5px;
+  margin-top: -2.5px;
+  background: currentColor;
+  transform-origin: 100% 50%;
+  transform: scaleX(0.3);
+  will-change: transform;
+}
+
+.sd-arrow-head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate3d(37.8px, 0, 0);
+  will-change: transform;
+}
+
+/* (more of the post's mark: small at rest, coming up to its size as the bar is slid off it) */
+.sd-act[data-side='more'] .sd-act-mark {
+  transform: scale(0.72);
+}
+
+.sd-act-mark > svg {
+  display: none;
+}
+
+.sd-bar-under[data-kind='play'] .sd-act-mark > svg[data-mark='play'],
+.sd-bar-under[data-kind='stop'] .sd-act-mark > svg[data-mark='stop'],
+.sd-bar-under[data-kind='slides'] .sd-act-mark > svg[data-mark='slides'] {
+  display: block;
+}
+
+/* (the bar's scroll runs 0 at the way home's end to its own width at more's end; with no more, its rest is the end) */
+@supports (animation-timeline: scroll()) {
+  .sd-bar-under .sd-act-mark,
+  .sd-bar-under .sd-arrow-shaft,
+  .sd-bar-under .sd-arrow-head {
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(nearest inline);
+  }
+
+  .sd-bar-under[data-side='back'] .sd-arrow-shaft {
+    animation-name: sd-arrow-shaft;
+    animation-range: 0% 100%;
+  }
+
+  .sd-bar-under[data-side='back'] .sd-arrow-head {
+    animation-name: sd-arrow-head;
+    animation-range: 0% 100%;
+  }
+
+  .sd-bar[data-more] .sd-bar-under[data-side='back'] .sd-arrow-shaft,
+  .sd-bar[data-more] .sd-bar-under[data-side='back'] .sd-arrow-head {
+    animation-range: 0% 50%;
+  }
+
+  .sd-bar-under[data-side='more'] .sd-act-mark {
+    animation-name: sd-act-mark-more;
+    animation-range: 50% 100%;
+  }
+}
+
+/* (the way home's: drawn out at the scroll's start, a stub at the bar's rest) */
+@keyframes sd-arrow-shaft {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0.3); }
+}
+
+@keyframes sd-arrow-head {
+  from { transform: translate3d(0px, 0, 0); }
+  to { transform: translate3d(37.8px, 0, 0); }
+}
+
+@keyframes sd-act-mark-more {
+  from { transform: scale(0.72); }
+  to { transform: scale(1.06); }
+}
+
+/* floating: the glass and the reading take a touch for the bar's sideways scroll (and pass up and down to the page's own
+   touches: the pull up that opens the reading); the days keep theirs whole, a tap and a hold */
+.sd-stage[data-float] .sd-pill,
+.sd-stage[data-float] [data-day-band] {
+  touch-action: pan-x;
+}
+
+.sd-stage[data-float] .st-band-strip {
+  touch-action: none;
+}
+
+/* floating, the posts one strip under the finger (no curtain): each post's light travels with it, a step down, and the one
+   landed on comes up to its full light once it rests, on the compositor's own clock (user, Dec 1: "inside we can do some
+   subtle and clean with the glow so it give a little premium touch") */
+/* (a post's light only once it has settled: none while it moves, then it bleeds out of the post, from tight behind the
+   card, spreading to its reach and deepening slowly; user, Dec 1: "a gentle glow bleeding from the post once it settles
+   and gradual increase in intensity". The same keyframes play for a light drawn or landed on: DayStage HALO_BLEED) */
+.sd-stage[data-float] .sd-w .sd-halo {
+  opacity: 0;
+  transform: scale(0.86);
+  transition:
+    opacity 800ms cubic-bezier(0.42, 0, 0.3, 1),
+    transform 800ms cubic-bezier(0.42, 0, 0.3, 1);
+}
+
+/* (not drawn yet: nothing, and drawn, it comes up on that same clock, never at once: "the blur behind the post… just plop
+   up suddenly", user Dec 1) */
+.sd-stage[data-float] .sd-w .sd-halo:not([data-lit]) {
+  opacity: 0;
+}
+
+/* (set off as the post arrives, the last stretch of its swipe, quick at first: "the glow takes too long to kick in…
+   should start instantly and smoothly takeover", user Dec 1. Its own mark, never data-here's, whose layers change) */
+.sd-stage[data-float] .sd-w[data-glow] .sd-halo {
+  opacity: 1;
+  transform: none;
+}
+
+/* floating: the dock goes where it stands as a post opens, piece by piece as it comes back (Dock: fm-dock-back), never
+   moved: sunk under Safari's bar, Safari took its colour for a solid strip under its toolbar (user, Dec 1) */
+html[data-fm-dock-leaving] .fm-dock .fm-dock-glass::before,
+html[data-fm-dock-leaving] .fm-dock .fm-dock-glass::after,
+html[data-fm-dock-leaving] .fm-dock .fm-dock-bar > :not(.fm-dock-glass) {
+  animation: fm-dock-go 220ms cubic-bezier(0.32, 0, 0.15, 1) both;
+}
+
+@keyframes fm-dock-go {
+  to {
+    opacity: 0;
+  }
+}
+
+/* the post's light on the frost: a soft ellipse of its colour behind the card (DayStage Halo) */
+.sd-halo {
+  position: absolute;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* the reading's glass in the whole view too, and the grabber the dock has: it can be swiped up */
+.sd-stage[data-float][data-fit] .sd-pill {
+  opacity: 1;
+}
+
+.sd-stage[data-float][data-reel] .sd-pill {
+  opacity: 0;
+}
+
+.sd-stage[data-float] .sd-pill {
+  pointer-events: auto;
+}
+
+.sd-stage[data-float] .sd-pill::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: rgb(var(--fm-fg-rgb) / 0.2);
+}
+
+.sd-stage[data-float]:not([data-light]) .sd-pill::before {
+  background: rgb(255 255 255 / 0.28);
+}
+
+
+
+/* (no swipe back of the stage's own: its cue never shows) */
+.sd-stage[data-float] .sd-back-cue {
+  display: none;
+}
+
+
+/* ── the floating Day's wall (html[data-fm-tags]: FeedStream, ?day=float on a phone; user Dec 1): a tile's number never on
+   its picture but on a tag of the dock's glass at its corner, ink on the light theme, white on the dark, as the Day's
+   reading is: the tag is the one thing that flies between the two, never changing colour, and no shade lies over any
+   picture (the shade coming back over a post landing on the wall was "horrible", worst in the light theme) ── */
+
+html[data-fm-tags] {
+  --fm-tag-bg: rgb(252 252 253 / 0.93);
+  --fm-tag-ink: rgb(var(--fm-fg-rgb));
+  --fm-tag-rim: rgb(0 0 0 / 0.07);
+  --fm-tag-lift: 0 1px 3px rgb(0 0 0 / 0.16);
+}
+
+html.dark[data-fm-tags] {
+  --fm-tag-bg: rgb(20 20 22 / 0.86);
+  --fm-tag-ink: #fff;
+  --fm-tag-rim: rgb(255 255 255 / 0.1);
+  --fm-tag-lift: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+html[data-fm-tags] [data-layer='chips'] .st-scrim-soft,
+html[data-fm-tags] [data-layer='chips'] .st-scrim-top,
+html[data-fm-tags] [data-layer='chips'] .st-tag-kicker {
+  display: none;
+}
+
+html[data-fm-tags] [data-layer='chips'] .st-tag-wrap {
+  left: 6px !important;
+  bottom: 6px !important;
+}
+
+/* (its figures as the reading's are drawn, so the one copy carried between them is either at its own size) */
+html[data-fm-tags] .st-tag {
+  font-size: var(--st-tag-size) !important;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  -webkit-text-stroke: 0;
+  color: var(--fm-tag-ink);
+  text-shadow: none;
+  padding: 0.13em 0.3em 0.07em 0.26em;
+  border-radius: 0.34em;
+  background: var(--fm-tag-bg);
+  box-shadow:
+    inset 0 0 0 0.5px var(--fm-tag-rim),
+    var(--fm-tag-lift);
+}
+
+html[data-fm-tags] .st-tag .st-tag-sign {
+  font-size: 0.44em !important;
+  margin-left: 0.04em;
+  letter-spacing: 0;
+}
+
+/* a big tile's who: the same tag, round */
+html[data-fm-tags] [data-layer='chips'] .st-tag-who {
+  top: 6px !important;
+  left: 6px !important;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  background: var(--fm-tag-bg);
+  box-shadow:
+    inset 0 0 0 0.5px var(--fm-tag-rim),
+    var(--fm-tag-lift);
+  text-shadow: none;
+}
+
+html[data-fm-tags] [data-layer='chips'] .st-tag-who .text-white {
+  color: var(--fm-tag-ink);
+}
+
+/* the tag on its way between its tile's corner and the reading (DayStage: one copy at the reading's size, scaled down at
+   the tile's end; its glass gone by the time it reaches the reading's own) */
+.sd-fly {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40002;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.sd-fly-plate {
+  position: absolute;
+  inset: 0;
+  border-radius: 0.34em;
+  background: var(--fm-tag-bg);
+  box-shadow:
+    inset 0 0 0 0.5px var(--fm-tag-rim),
+    var(--fm-tag-lift);
+  will-change: opacity;
+}
+
+html[data-fm-tags] .sd-fly .st-tag {
+  position: relative;
+  background: none;
+  box-shadow: none;
+}
+
+/* a light whose colour couldn't be read: the picture's one pixel stretched over the ellipse (DayStage paintUnread) */
+.sd-halo-pixel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* the floating Day's reading turned to the next post as the swipe passes halfway (DayBand calm; user, Dec 1: "numbers,
+   handles, checkpoint bars switch way too abruptly"): the old reading drifts out the way the posts go and fades, and the
+   new one comes up into the glass from the same side a row at a time, who and when, then the number, then the reads.
+   Transforms and opacity alone; every part begins with a still beat inside its own keyframes (the phone's slow frame that
+   hands a move over lands on it), no delays and no held ends (WebKit runs those on the page's thread) */
+.sd-stage .st-read-swap > .sd-row-in {
+  animation: none;
+}
+
+.sd-stage .st-read-swap > .sd-row-in .sd-ins-meta {
+  animation: sd-rise-1 500ms linear;
+}
+
+.sd-stage .st-read-swap > .sd-row-in .sd-ins-main {
+  animation: sd-rise-2 500ms linear;
+}
+
+.sd-stage .st-read-swap > .sd-row-in .sd-ck {
+  animation: sd-rise-3 500ms linear;
+}
+
+.sd-stage .st-read-swap > .sd-row-in[data-dir='-1'] .sd-ins-meta {
+  animation-name: sd-sink-1;
+}
+
+.sd-stage .st-read-swap > .sd-row-in[data-dir='-1'] .sd-ins-main {
+  animation-name: sd-sink-2;
+}
+
+.sd-stage .st-read-swap > .sd-row-in[data-dir='-1'] .sd-ck {
+  animation-name: sd-sink-3;
+}
+
+.sd-stage .st-read-swap > .sd-row-out {
+  animation: sd-read-out 320ms linear forwards;
+}
+
+.sd-stage .st-read-swap > .sd-row-out[data-dir='-1'] {
+  animation-name: sd-read-out-back;
+}
+
+@keyframes sd-rise-1 {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-rise-2 {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-rise-3 {
+  0%,
+  36% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-sink-1 {
+  0%,
+  20% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-sink-2 {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-sink-3 {
+  0%,
+  36% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-read-out {
+  0%,
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+}
+
+@keyframes sd-read-out-back {
+  0%,
+  20% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+}
+
+/* ── the floating Day's bar as one instrument (DayBand: DayInstrument; user, Dec 1: "build the dock version a… a Bold
+   beautiful design. With the Liquid Glass"): who and when, a hairline, the number as its hero with its counts beside it,
+   and its four reads as a track along its foot. The same places on every post; ink on light, white on dark ── */
+.sd-stage {
+  --sd-ins-h: 98px;
+}
+
+.sd-ins {
+  display: flex;
+  flex-direction: column;
+  height: var(--sd-ins-h);
+  color: rgb(var(--fm-fg-rgb));
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-ins-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 18px;
+  min-width: 0;
+  transition: opacity 220ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.sd-ins-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sd-ins-face {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgb(var(--fm-fg-rgb) / 0.1);
+}
+
+.sd-ins-face > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.sd-ins-handle {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sd-ins-tag {
+  flex: none;
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgb(var(--fm-fg-rgb) / 0.5);
+}
+
+/* (a feed of one feeder's has no handle on the line: what and when then begin it, a whole line of its own, never a gap
+   where a handle would be; user Dec 1) */
+.sd-ins-meta > .sd-ins-tag:first-child {
+  margin-left: 0;
+}
+
+/* (under a day old, its age the one red word) */
+.sd-ins-tag b {
+  font-weight: 800;
+  color: var(--fm-accent);
+}
+
+.sd-ins-main {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  height: 56px;
+  /* (the number's own air above its figures and under its foot taken back: the bar no taller than what it shows; user
+     Dec 1, "plenty height above the top %") */
+  margin: -6px 0 -8px;
+  transition: opacity 220ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.sd-stage .sd-ins-hero.st-band-number {
+  display: flex;
+  align-items: baseline;
+  height: auto;
+  min-width: 0;
+}
+
+/* (what the number is, in front of it: "Top", "D1 in") */
+.sd-ins-pre {
+  margin-right: 7px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: rgb(var(--fm-fg-rgb) / 0.5);
+}
+
+/* the hero: the tile's tag's own type (dayStage.css html[data-fm-tags] .st-tag), so the copy that flies between them is the
+   same figures at either end and never shifts as it hands over */
+.sd-ins-num {
+  display: flex;
+  align-items: baseline;
+  font-size: 56px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+
+.sd-ins-num small {
+  margin-left: 0.04em;
+  font-size: 0.44em;
+  font-weight: 900;
+  letter-spacing: 0;
+}
+
+/* (how many times its usual: the second voice, on the hero's line, at the right) */
+.sd-ins-multi {
+  display: flex;
+  align-items: baseline;
+  margin-left: auto;
+}
+
+.sd-ins-x {
+  display: flex;
+  align-items: baseline;
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+
+.sd-ins-x small {
+  margin-left: 1px;
+  font-size: 0.6em;
+  font-weight: 900;
+}
+
+.sd-ins-post {
+  margin-left: 5px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: rgb(var(--fm-fg-rgb) / 0.5);
+}
+
+/* the number turning to another read: it rolls through a window as tall as itself, up to a later read, down to an earlier
+   one, the old one going out the other side at once; transforms alone, on the compositor */
+.sd-roll {
+  overflow: clip;
+}
+
+.sd-roll > .sd-row-in {
+  animation: sd-roll-in 510ms linear;
+}
+
+.sd-roll > .sd-row-in[data-dir='-1'] {
+  animation-name: sd-roll-in-back;
+}
+
+.sd-roll > .sd-row-out {
+  animation: sd-roll-out 510ms linear forwards;
+}
+
+.sd-roll > .sd-row-out[data-dir='-1'] {
+  animation-name: sd-roll-out-back;
+}
+
+@keyframes sd-roll-in {
+  0%,
+  21.5% {
+    transform: translate3d(0, 100%, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-roll-in-back {
+  0%,
+  21.5% {
+    transform: translate3d(0, -100%, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-roll-out {
+  0%,
+  21.5% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@keyframes sd-roll-out-back {
+  0%,
+  21.5% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  100% {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+/* the four reads as one bold control: each a solid block with its name in it (read: solid ink, its name in the page's
+   colour, so white on the dark theme; to come: an outline), the read shown one red block, its name white, gliding from
+   read to read; the white names inside it ride the other way, so white shows only where the red is (user, Dec 1: "the
+   bar lighting red alone isn't an indicator enough. Need to be bolder", "the numbers and slots… need to be bolder") */
+.sd-ck {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  height: 30px;
+  margin-top: 8px;
+}
+
+.sd-ck-cell,
+.sd-ck-row > b {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+
+.sd-ck-cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: rgb(var(--fm-fg-rgb));
+  color: var(--fm-page, #fff);
+}
+
+.sd-ck-cell > b {
+  position: relative;
+  font-weight: inherit;
+}
+
+.sd-ck-cell[data-off] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px rgb(var(--fm-fg-rgb) / 0.16);
+  color: rgb(var(--fm-fg-rgb) / 0.34);
+}
+
+/* (held over a read to come: it answers the finger, outlined in ink) */
+.sd-ck-cell[data-off][data-under] {
+  box-shadow: inset 0 0 0 2px rgb(var(--fm-fg-rgb) / 0.6);
+  color: rgb(var(--fm-fg-rgb) / 0.75);
+}
+
+/* (the next read to come: the time to it filling its block, on every post) */
+.sd-ck-fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(var(--fm-fg-rgb) / 0.2);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--sd-fill, 0));
+}
+
+.sd-ck-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc((100% - 12px) / 4);
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fm-accent);
+  will-change: transform;
+}
+
+.sd-ck-row {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: calc(400% + 12px);
+  color: #fff;
+  will-change: transform;
+}
+
+/* held (DayStage: the bar's long press): nothing scales, jumps or is drawn round it (user, Dec 1: the frame round the reads
+   "very hideous and not at all premium"; the lift before it "a jitter"): the rest steps back, who and when and the other
+   reads going quiet, so the red block and the number are what is in hand as they follow the finger from read to read */
+.sd-ck-cell {
+  transition: opacity 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sd-bar[data-scrub] .sd-ck-cell:not([data-under]) {
+  opacity: 0.4;
+}
+
+.sd-bar[data-scrub] .sd-ins-meta {
+  opacity: 0.28;
+}
+
+/* the rest of the reading's card (floating; DayStage: .sd-dock): a box from the screen's top to the bar's top edge, clipping
+   the card tucked just under that edge; opening slides the card alone up out of the bar, to stand over it, in the bar's
+   glass, as wide as it. The box takes no touch; the card does */
+.sd-dock {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 39998;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.sd-detail {
+  position: absolute;
+  top: 100%;
+  border-radius: 30px;
+  /* (the bar's own liquid glass: never faded, so its blur is whole from the first frame it shows) */
+  background: var(--sd-glass-sheen), var(--sd-glass-tint);
+  box-shadow: var(--sd-glass-rims);
+  -webkit-backdrop-filter: var(--sd-glass-lens);
+  backdrop-filter: var(--sd-glass-lens);
+  color: rgb(var(--fm-fg-rgb));
+  pointer-events: auto;
+  touch-action: none;
+  will-change: transform;
+}
+
+.sd-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 14px 16px;
+}
+
+.sd-detail-figs {
+  display: grid;
+  gap: 12px;
+}
+
+.sd-detail-fig {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sd-detail-v {
+  display: block;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 0.86;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sd-detail-gain {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fm-fg-rgb) / 0.5);
+}
+
+.sd-detail-cap {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: rgb(var(--fm-fg-rgb) / 0.86);
+}
+
+.sd-detail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sd-detail-when {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--fm-fg-rgb) / 0.55);
+}
+
+.sd-detail-ig {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 16px;
+  border-radius: 999px;
+  background: rgb(var(--fm-fg-rgb));
+  color: var(--fm-page, #fff);
+  font-size: 13px;
+  font-weight: 800;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* the floating Day's glass: the dock's own liquid glass (dock.css), lit from the top left with a bright rim, and under it
+   a still plate for its lift: the hairline, a contact shadow and a short drop (none of it past 12px: Safari's toolbar) */
+.sd-stage[data-float] {
+  --sd-glass-tint: linear-gradient(to bottom, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.46));
+  --sd-glass-sheen: radial-gradient(120% 160% at 16% -30%, rgb(255 255 255 / 0.62), transparent 52%);
+  --sd-glass-lens: blur(16px) saturate(180%) brightness(1.06);
+  --sd-glass-rims:
+    inset 0 1px 0 rgb(255 255 255 / 0.95),
+    inset 0 -1px 0 rgb(255 255 255 / 0.4),
+    inset 1px 0 0 rgb(255 255 255 / 0.44),
+    inset -1px 0 0 rgb(255 255 255 / 0.44),
+    inset 0 0 22px rgb(255 255 255 / 0.22);
+  --sd-card-bg: rgb(250 251 252);
+  --sd-glass-plate:
+    0 0 0 0.5px rgb(var(--fm-shadow-rgb, 0 0 0) / 0.14),
+    0 1px 2px rgb(var(--fm-shadow-rgb, 0 0 0) / 0.08),
+    0 6px 14px -6px rgb(var(--fm-shadow-rgb, 0 0 0) / 0.3);
+}
+
+.sd-stage[data-float]:not([data-light]) {
+  --sd-glass-tint: linear-gradient(to bottom, rgb(34 34 40 / 0.62), rgb(24 24 28 / 0.54));
+  --sd-card-bg: rgb(28 28 32);
+  --sd-glass-sheen: radial-gradient(120% 160% at 16% -30%, rgb(255 255 255 / 0.1), transparent 52%);
+  --sd-glass-lens: blur(16px) saturate(170%) brightness(0.92);
+  --sd-glass-rims:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 -1px 0 rgb(255 255 255 / 0.07),
+    inset 1px 0 0 rgb(255 255 255 / 0.09),
+    inset -1px 0 0 rgb(255 255 255 / 0.09),
+    inset 0 0 22px rgb(255 255 255 / 0.05);
+  --sd-glass-plate:
+    0 0 0 0.5px rgb(255 255 255 / 0.1),
+    0 1px 2px rgb(0 0 0 / 0.2),
+    0 6px 14px -6px rgb(0 0 0 / 0.55);
+}
+
+.sd-stage[data-float] .sd-pill {
+  background: var(--sd-glass-sheen), var(--sd-glass-tint);
+  box-shadow: var(--sd-glass-rims);
+  -webkit-backdrop-filter: var(--sd-glass-lens);
+  backdrop-filter: var(--sd-glass-lens);
+}
+
+/* (the plate: behind the glass's own paint, its shadow only outside it) */
+.sd-stage[data-float] .sd-pill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: var(--sd-glass-plate);
+  pointer-events: none;
+}
+
+/* (no grabber: who and when are the glass's top line) */
+.sd-stage[data-float] .sd-pill::before {
+  display: none;
+}
+
+/* (the words 14px in from the glass's sides) */
+.sd-stage[data-float] .st-day-band-col {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
+/* (held on the reads: the bar's own scroll stood down, so the finger slides along the reads, never the bar) */
+/* (held off the reads row: the bar's own sideways scroll stood down till the finger lifts; DayStage scrubStart) */
+.sd-bar[data-lock] {
+  overflow-x: hidden;
+}
+
+/* (the reads row: no pan of the browser's own from the moment it is touched, so a finger held there slides along the reads
+   and never takes the bar sideways; nothing of the bar is switched for it) */
+.sd-stage[data-float] .sd-ck {
+  /* (the reading's layer takes no touch, the glass under it does; the row its own, so a finger held on it is on the reads:
+     without it the hold never knew the row was under the finger, user Dec 1 "the press and hold gesture itself didn't work") */
+  pointer-events: auto;
+  touch-action: none;
+}

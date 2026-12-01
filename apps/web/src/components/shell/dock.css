@@ -105,7 +105,8 @@ html.dark .fm-dock {
   mask-image: linear-gradient(to top, #000 440px, transparent 680px);
   opacity: 0;
   pointer-events: none;
-  will-change: opacity;
+  transform-origin: 50% 100%;
+  will-change: opacity, transform;
 }
 
 .fm-dock-frost[data-live] {
@@ -168,9 +169,8 @@ html.dark .fm-dock {
   transition: scale 240ms var(--fm-dock-ease);
 }
 
-.fm-dock-bar:active {
-  scale: 0.98;
-}
+/* (no give under a finger that merely lands, or pulls down: the dock answers only what it does, a swipe sideways and a
+   pull up; user, Dec 1: "make the dock itself more solid… it contracts on touch even semi registers a downward nudge") */
 
 .fm-dock-bar.is-dragging {
   scale: 1;
@@ -197,7 +197,7 @@ html.dark .fm-dock {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  opacity: calc(1 - clamp(0, calc(var(--p) * 2.5), 1));
+  opacity: calc(1 - clamp(0, calc(var(--p) * 4), 1));
 }
 
 .fm-dock-glass::before {
@@ -358,9 +358,11 @@ html.dark .fm-dock {
   will-change: transform;
 }
 
+/* (gone in the pull's first steps, before anything of the layers comes in where they were: the two sets of words faded
+   through each other in one place, "the upwards pop up animation needs to be much better", user Dec 1) */
 .fm-dock-text,
 .fm-dock-tab {
-  opacity: clamp(0, calc(1 - var(--p) * 4), 1);
+  opacity: clamp(0, calc(1 - var(--p) * 8), 1);
 }
 
 /* the line: who you're on, and where; each rolls in afresh as it changes */
@@ -676,7 +678,7 @@ html.dark .fm-dock {
 }
 
 .fm-dock-chips button {
-  --e: clamp(0, calc((var(--p) - 0.06) / 0.42), 1);
+  --e: clamp(0, calc((var(--p) - 0.14) / 0.42), 1);
   --cx: calc((var(--i, 0) + 0.5 - var(--n, 4) / 2) * var(--cw));
   height: 40px;
   padding: 0;
@@ -741,6 +743,29 @@ html.dark .fm-dock {
 
 .fm-dock[data-away] {
   visibility: hidden;
+}
+
+/* back from standing down (a Day gone home, user Nov 30: it "popped" in one frame): the bar fades in. Faded piece by
+   piece, its glass on the glass layer itself: on anything holding the glass, the browser blurs nothing under it until
+   the fade is whole, and the frost would snap in at its end. (Also the dock's first showing on a page) */
+@keyframes fm-dock-back {
+  from {
+    opacity: 0;
+  }
+}
+
+.fm-dock:not([data-away]) .fm-dock-glass::before,
+.fm-dock:not([data-away]) .fm-dock-glass::after,
+.fm-dock:not([data-away]) .fm-dock-bar > :not(.fm-dock-glass) {
+  animation: fm-dock-back 300ms cubic-bezier(0.25, 0, 0.25, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-dock:not([data-away]) .fm-dock-glass::before,
+  .fm-dock:not([data-away]) .fm-dock-glass::after,
+  .fm-dock:not([data-away]) .fm-dock-bar > :not(.fm-dock-glass) {
+    animation: none;
+  }
 }
 
 /* ── the way back turned in (back.turn: a Day card on Feed). Who you're on is shown whole first; then the circle rolls

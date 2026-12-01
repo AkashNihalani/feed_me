@@ -49,7 +49,7 @@ import FeederStoryAvatar from '@/components/feed/FeederStoryAvatar';
 import CheckpointStrip, { LineSwap } from '@/components/feed/stream/CheckpointStrip';
 import CheckpointTrail from '@/components/feed/stream/CheckpointTrail';
 import { gainOf, moveOf, readAt, readLine, type PostRead } from '@/components/feed/stream/checkpointPick';
-import { Bleed, PostPicture, Tone, Wash, useMediaRatio, type Fall } from '@/components/feed/stream/PostMedia';
+import { Bleed, Blur, PostPicture, Tone, Wash, useMediaRatio, type Fall } from '@/components/feed/stream/PostMedia';
 import RollText from '@/components/feed/stream/RollText';
 import PostReading, { formatRate, postedLabel } from '@/components/feed/stream/PostReading';
 import { pageGliding, press } from '@/components/feed/stream/press';
@@ -71,6 +71,7 @@ import {
 } from '@/lib/feedStream/contract';
 import { POST_ASPECT, READING_GAP } from '@/lib/feedStream/layout';
 import { CARRY_EASE_CSS, reducedMotion } from '@/lib/feedStream/motion';
+import { nextMotion } from '@/lib/feedStream/nextMotion';
 import { ms } from '@/lib/tempo';
 import { holdsFlights } from '@/lib/webkitMotion';
 import { playHaptic } from '@/lib/haptics';
@@ -111,6 +112,14 @@ const NUMBER: Record<Shape, { share: number; min: number; max: number }> = {
 const SIGN_SHARE = 0.64;
 const INSET: Record<Shape, number> = { one: 8, tall: 9, big: 12 };
 const SCRIM: Record<Shape, string> = { one: 'h-[68%]', tall: 'h-[44%]', big: 'h-[52%]' };
+/* The floating Day's wall (html[data-fm-tags], dayStage.css): the number on a tag of the dock's glass at the tile's corner
+   instead of on its picture, this size (px of its figures). Both sizes always laid, the stylesheet picks (the flag is the
+   browser's alone: nothing a render decides) */
+const TAG: Record<Shape, { share: number; min: number; max: number }> = {
+  one: { share: 0.13, min: 14, max: 22 },
+  tall: { share: 0.14, min: 15, max: 24 },
+  big: { share: 0.12, min: 22, max: 34 },
+};
 
 function GridChips({ post, cols, rows, width, feeder }: { post: StreamPost; cols: number; rows: number; width: number; feeder: StreamFeeder | null }) {
   const shape: Shape = cols >= 2 && rows >= 2 ? 'big' : rows >= 2 ? 'tall' : 'one';
@@ -118,6 +127,8 @@ function GridChips({ post, cols, rows, width, feeder }: { post: StreamPost; cols
   const measured = top != null && Number.isFinite(top);
   const rule = NUMBER[shape];
   const size = Math.round(Math.min(rule.max, Math.max(rule.min, width * rule.share)));
+  const tag = TAG[shape];
+  const tagSize = Math.round(Math.min(tag.max, Math.max(tag.min, width * tag.share)));
   const inset = INSET[shape];
   const kicker = shape === 'big' ? (post.latestCheckpoint ? `Top · ${post.latestCheckpoint}` : 'Top') : shape === 'tall' ? 'Top' : null;
   const showFace = shape === 'big' && feeder != null;
@@ -128,7 +139,7 @@ function GridChips({ post, cols, rows, width, feeder }: { post: StreamPost; cols
       {showFace ? (
         <>
           <span data-st-fade="" aria-hidden="true" className="st-scrim-top pointer-events-none absolute inset-x-0 top-0 h-[34%]" />
-          <span data-st="" className={cn('absolute flex items-center gap-1.5', ON_PICTURE)} style={{ top: inset, left: inset, maxWidth: `calc(100% - ${inset * 2 + (reel ? 18 : 0)}px)` }}>
+          <span data-st="" className={cn('st-tag-who absolute flex items-center gap-1.5', ON_PICTURE)} style={{ top: inset, left: inset, maxWidth: `calc(100% - ${inset * 2 + (reel ? 18 : 0)}px)` }}>
             <span className="relative h-[18px] w-[18px] shrink-0 overflow-hidden rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.24)]">
               <FeederStoryAvatar feeder={feeder} className="text-[8px]" />
             </span>
@@ -145,20 +156,20 @@ function GridChips({ post, cols, rows, width, feeder }: { post: StreamPost; cols
       {measured ? (
         <>
           <span data-st-fade="" aria-hidden="true" className={cn('st-scrim-soft pointer-events-none absolute inset-x-0 bottom-0', SCRIM[shape])} />
-          <span data-st="" className={cn('pointer-events-none absolute flex flex-col items-start', ON_PICTURE)} style={{ left: inset, bottom: inset - 1 }}>
-            {kicker ? <span className="mb-1.5 text-[10px] font-black uppercase leading-none tracking-[0.14em] text-white/75">{kicker}</span> : null}
+          <span data-st="" className={cn('st-tag-wrap pointer-events-none absolute flex flex-col items-start', ON_PICTURE)} style={{ left: inset, bottom: inset - 1 }}>
+            {kicker ? <span className="st-tag-kicker mb-1.5 text-[10px] font-black uppercase leading-none tracking-[0.14em] text-white/75">{kicker}</span> : null}
             {/* past the face's heaviest cut (700): a hairline stroke in its own colour, painted under the fill */}
             <span
               data-rank=""
               className={cn(
-                'flex items-baseline font-black leading-[0.82] tracking-[-0.03em] tabular-nums [-webkit-text-stroke:0.045em_currentColor] [paint-order:stroke_fill]',
+                'st-tag flex items-baseline font-black leading-[0.82] tracking-[-0.03em] tabular-nums [-webkit-text-stroke:0.045em_currentColor] [paint-order:stroke_fill]',
                 // white on every picture (an accent number over a bright photo reads ~2:1); a winner is marked by its ring
                 'text-white',
               )}
-              style={{ fontSize: size }}
+              style={{ fontSize: size, '--st-tag-size': `${tagSize}px` } as CSSProperties}
             >
               {value}
-              <span className="ml-[0.04em] tracking-[-0.02em]" style={{ fontSize: Math.round(size * SIGN_SHARE) }}>%</span>
+              <span className="st-tag-sign ml-[0.04em] tracking-[-0.02em]" style={{ fontSize: Math.round(size * SIGN_SHARE) }}>%</span>
             </span>
           </span>
         </>
@@ -212,11 +223,42 @@ const BLEED_FEATHER = 44;
 const SHADE_MELT = 190;
 const SHADE_LEAD = 170;
 // a stacked card's ground runs on this far past its foot
-const DECK_TAIL = 48;
+export const DECK_TAIL = 48;
 // the shade for the clock over a picture under the status bar goes on this far past the bar
-const STATUS_SHADE_PAST = 28;
+export const STATUS_SHADE_PAST = 28;
 // a reel's picture (9:16), guessed until its own is known (anything else: 4:5)
 const REEL_RATIO = 16 / 9;
+/* A phone's Day card as a cover (nextMotion): the picture all of itself, from the screen's top on down as far as it
+   goes (no 5:8 stop), and the reading one band on it, at its foot: the number and its strip alone, part of the picture
+   (never a panel of its own under it). Under the band the picture darkens a little (a plain gradient: no blurred
+   copies, nothing drawn per frame), and where a photo ends above the screen's foot it melts into its own colours
+   (Bleed). A tap opens the rest (who, the reads, the counts, the caption) from the dock up. The band is the number's row */
+const COVER_BOX = Math.round(NUMBER_WANTED * NUMBER_LINE);
+// the picture darkens this much under the band (white type over any picture), coming in over SCRIM_ABOVE over it
+const COVER_DIM = 0.42;
+const SCRIM_ABOVE = 96;
+const SCRIM_UNDER = 6;
+/* The band is locked low, the same on every post (desktop's number never moves either): this much nearer the screen's
+   foot than a card's reading stood over the dock (the dock stands down for a cover). A picture shorter than COVER_TALL
+   (square, wide) stands centred over it; a taller one runs from the screen's top. What the picture doesn't fill is its
+   own blur (PostMedia Blur), dimmed a little; the picture melts into it at its foot over COVER_MELT */
+const DOCKLESS_DROP = 58;
+const COVER_TALL = 1.2;
+const COVER_GAP = 18;
+const COVER_MELT = 72;
+const COVER_BLUR_DIM = 0.24;
+const COVER_MELT_MASK = `linear-gradient(to bottom, transparent calc(100% - ${COVER_MELT}px), rgb(0 0 0 / 0.5) calc(100% - ${COVER_MELT / 2}px), #000 100%)`;
+// (a standing cover melts into its blur at its head the same way, never an edge over the blur: both ends in one mask)
+const COVER_ENDS_MASK = `linear-gradient(to bottom, #000 0px, rgb(0 0 0 / 0.5) ${COVER_MELT / 2}px, transparent ${COVER_MELT}px, transparent calc(100% - ${COVER_MELT}px), rgb(0 0 0 / 0.5) calc(100% - ${COVER_MELT / 2}px), #000 100%)`;
+// the dim under the band: up from its first line this far, as dark as COVER_DIM
+// a fall from nothing at `from` px to `alpha` black by `to` px, smooth at both ends (no line where it starts)
+function scrimFall(from: number, to: number, alpha: number): string {
+  const stops = Array.from({ length: 9 }, (_, step) => {
+    const t = step / 8;
+    return `rgb(0 0 0 / ${(alpha * t * t * (3 - 2 * t)).toFixed(3)}) ${(from + (to - from) * t).toFixed(1)}px`;
+  });
+  return `linear-gradient(to bottom, ${stops.join(', ')})`;
+}
 
 function standoutText(post: StreamPost, today: string) {
   if (post.day === today || post.resultDay === today) return "Today's standout";
@@ -242,9 +284,14 @@ function Marks({ post }: { post: StreamPost }) {
    of what it says too), the box it stands in, where its first line is, and where its ground falls (the card's own px,
    from its top). Its chrome is drawn `rise` up, and stands `clear` over the card's foot */
 type DeckFoot = { over: boolean; roomy: boolean; box: number; top: number; fall: number; deep: number };
-function deckFootOf(width: number, height: number, clear: number, lift: number, rise: number): DeckFoot {
+function deckFootOf(width: number, height: number, clear: number, lift: number, rise: number, cover = false): DeckFoot {
   const picture = Math.min(height, Math.round(width / POST_ASPECT)) - lift;
   const bottom = height - rise - clear - FOOT_PAD;
+  // (a cover's band stands over its picture, always)
+  if (cover) {
+    const top = bottom - COVER_BOX;
+    return { over: true, roomy: false, box: COVER_BOX, top, fall: top - SCRIM_ABOVE, deep: top + SCRIM_UNDER };
+  }
   const room = bottom - picture;
   const roomy = room >= FOOT_ROOMY;
   const box = roomy ? FOOT_BOX_ROOMY : FOOT_BOX;
@@ -359,7 +406,11 @@ const RING = 2 * Math.PI * 20.5;
    for a tap, a ▶ sits on a reel that has a clip, and the reading clears its foot of the dock (clear). It stands in one
    box of the card's (foot: deckFootOf), the same on every card, and is cut off at its foot: what rises out of it as it
    opens rises from there, and sinks back under it, never down over the dock */
-function CardChrome({ post, feeder, solo = false, width, height, standout, date, live = false, clear = 0, foot, parts, pick = null, onPick = NO_PICK, playable = false, playSlides = false, playOff = false, watching = false, onToggle, onPlay, onWho }: {
+function CardChrome({ post, feeder, solo = false, width, height, standout, date, live = false, clear = 0, openClear, foot, parts, pick = null, onPick = NO_PICK, playable = false, playSlides = false, playOff = false, watching = false, cover = false, onToggle, onPlay, onWho }: {
+  // a cover's (nextMotion): the band alone on the card, who and what with the rest
+  cover?: boolean;
+  // a cover's open reading stands clear of the dock by this (shut, it stands on the picture: `clear`)
+  openClear?: number;
   post: StreamPost;
   feeder: StreamFeeder | null;
   solo?: boolean;
@@ -425,6 +476,63 @@ function CardChrome({ post, feeder, solo = false, width, height, standout, date,
     event.stopPropagation();
     action?.();
   };
+  // who, what and when (a cover's waits with the rest of the reading)
+  const whoLine = (
+    <span data-st="" className={cn('flex min-w-0 items-center gap-3', ON_PICTURE)} style={{ '--i': 0 } as CSSProperties}>
+      {solo ? (
+        // (the dock says whose feed it is)
+        <span className="min-w-0 flex-1 text-[16px] font-semibold leading-tight text-white/80">{line}</span>
+      ) : (
+        <>
+          {/* who: their face and name open their page (a tap on the rest is the card's) */}
+          {onWho ? (
+            <button
+              type="button"
+              onClick={own(onWho)}
+              aria-label={`Open @${post.handle}'s page`}
+              className="pointer-events-auto relative h-10 w-10 shrink-0 overflow-hidden rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)] outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-white/80 active:scale-95"
+            >
+              <FeederStoryAvatar feeder={face} className="text-[14px]" />
+            </button>
+          ) : (
+            <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)]">
+              <FeederStoryAvatar feeder={face} className="text-[14px]" />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            {onWho ? (
+              <button
+                type="button"
+                onClick={own(onWho)}
+                tabIndex={-1}
+                className="pointer-events-auto block max-w-full truncate text-left text-[17px] font-bold leading-tight tracking-[-0.01em] text-white outline-none [-webkit-tap-highlight-color:transparent] active:opacity-70"
+              >
+                @{post.handle}
+              </button>
+            ) : (
+              <span className="block truncate text-[17px] font-bold leading-tight tracking-[-0.01em] text-white">@{post.handle}</span>
+            )}
+            <span className="mt-0.5 block min-w-0 text-[13px] font-medium leading-tight text-white/65">{line}</span>
+          </span>
+        </>
+      )}
+      {live && measured && !cover ? (
+        <button
+          ref={parts?.toggle}
+          type="button"
+          onClick={own(onToggle)}
+          aria-expanded="false"
+          aria-label="Show the details"
+          className={cn(
+            'st-read-toggle pointer-events-auto -mr-1 grid shrink-0 place-items-center rounded-full bg-white/[0.12] text-white outline-none [-webkit-tap-highlight-color:transparent] [text-shadow:none] active:bg-white/25 focus-visible:ring-2 focus-visible:ring-white/80',
+            solo ? 'h-9 w-9' : 'h-10 w-10',
+          )}
+        >
+          <ChevronUp aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2.4} />
+        </button>
+      ) : null}
+    </span>
+  );
   return (
     <>
       {/* the open reading's ground: the card's own colour, risen over the picture with it (its place set as it opens), the
@@ -457,7 +565,12 @@ function CardChrome({ post, feeder, solo = false, width, height, standout, date,
       ) : null}
       {/* (its ground under its foot: what goes under there melts away over READ_FOG, never cut at a line; the foot itself
           stands over it whole) */}
-      <span className="st-read-pocket pointer-events-none absolute inset-x-0 top-0 block overflow-clip" style={{ bottom: clear + POCKET_PAD - READ_FOG, '--st-fog': `${READ_FOG}px` } as CSSProperties}>
+      <span
+        className={cn('st-read-pocket pointer-events-none absolute inset-x-0 top-0 block overflow-clip', cover && openClear != null && 'st-pocket-cover')}
+        style={cover && openClear != null
+          ? ({ '--st-pocket-shut': `${clear + POCKET_PAD - READ_FOG}px`, '--st-pocket-open': `${openClear + POCKET_PAD - READ_FOG}px`, '--st-fog': `${READ_FOG}px` } as CSSProperties)
+          : ({ bottom: clear + POCKET_PAD - READ_FOG, '--st-fog': `${READ_FOG}px` } as CSSProperties)}
+      >
       <span
         ref={parts?.read}
         className="st-read st-on-media absolute inset-x-0 bottom-0 block px-4 pt-4 sm:px-5"
@@ -466,66 +579,13 @@ function CardChrome({ post, feeder, solo = false, width, height, standout, date,
         <span ref={parts?.inner} className="st-read-in relative block" style={{ maxWidth: Math.min(width, 460) }}>
           <span className="st-foot relative flex min-w-0 flex-col gap-(--st-gap)" style={{ '--st-gap': roomy ? '16px' : '12px', '--st-foot-box': `${foot.box}px` } as CSSProperties}>
             {/* (over the box, not in it: a standout's first line stands where every other card's does) */}
-            {standout ? (
+            {standout && !cover ? (
               <span data-st="" className={cn('absolute bottom-full left-0 mb-(--st-gap) flex items-center gap-1.5 text-[12px] font-bold leading-none text-white', ON_PICTURE)} style={{ '--i': 0 } as CSSProperties}>
                 <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--fm-accent)]" />
                 {standoutText(post, istDay())}
               </span>
             ) : null}
-            <span data-st="" className={cn('flex min-w-0 items-center gap-3', ON_PICTURE)} style={{ '--i': 0 } as CSSProperties}>
-              {solo ? (
-                // (the dock says whose feed it is)
-                <span className="min-w-0 flex-1 text-[16px] font-semibold leading-tight text-white/80">{line}</span>
-              ) : (
-                <>
-                  {/* who: their face and name open their page (a tap on the rest is the card's) */}
-                  {onWho ? (
-                    <button
-                      type="button"
-                      onClick={own(onWho)}
-                      aria-label={`Open @${post.handle}'s page`}
-                      className="pointer-events-auto relative h-10 w-10 shrink-0 overflow-hidden rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)] outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-white/80 active:scale-95"
-                    >
-                      <FeederStoryAvatar feeder={face} className="text-[14px]" />
-                    </button>
-                  ) : (
-                    <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full shadow-[0_0_0_1px_rgba(255,255,255,0.22)]">
-                      <FeederStoryAvatar feeder={face} className="text-[14px]" />
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    {onWho ? (
-                      <button
-                        type="button"
-                        onClick={own(onWho)}
-                        tabIndex={-1}
-                        className="pointer-events-auto block max-w-full truncate text-left text-[17px] font-bold leading-tight tracking-[-0.01em] text-white outline-none [-webkit-tap-highlight-color:transparent] active:opacity-70"
-                      >
-                        @{post.handle}
-                      </button>
-                    ) : (
-                      <span className="block truncate text-[17px] font-bold leading-tight tracking-[-0.01em] text-white">@{post.handle}</span>
-                    )}
-                    <span className="mt-0.5 block min-w-0 text-[13px] font-medium leading-tight text-white/65">{line}</span>
-                  </span>
-                </>
-              )}
-              {live && measured ? (
-                <button
-                  ref={parts?.toggle}
-                  type="button"
-                  onClick={own(onToggle)}
-                  aria-expanded="false"
-                  aria-label="Show the details"
-                  className={cn(
-                    'st-read-toggle pointer-events-auto -mr-1 grid shrink-0 place-items-center rounded-full bg-white/[0.12] text-white outline-none [-webkit-tap-highlight-color:transparent] [text-shadow:none] active:bg-white/25 focus-visible:ring-2 focus-visible:ring-white/80',
-                    solo ? 'h-9 w-9' : 'h-10 w-10',
-                  )}
-                >
-                  <ChevronUp aria-hidden="true" className="h-[18px] w-[18px]" strokeWidth={2.4} />
-                </button>
-              ) : null}
-            </span>
+            {cover ? null : whoLine}
             {measured ? (
               <span data-st="" className="flex min-w-0 items-end justify-between gap-3" style={{ '--i': 1 } as CSSProperties}>
                 <CardNumber topPercent={read.topPercent} at={read.order} size={numberSize(post, width, NUMBER_WANTED)} />
@@ -553,6 +613,7 @@ function CardChrome({ post, feeder, solo = false, width, height, standout, date,
               the counts as figures, the caption whole, when, the way out */}
           {live ? (
             <span ref={parts?.more} className="st-read-more flex flex-col gap-3.5">
+              {cover ? whoLine : null}
               {height >= TRAIL_MIN ? (
                 <span className="block">
                   <CheckpointTrail results={post.results} latest={post.latestCheckpoint} postedDay={post.day} size="lg" at={read.checkpoint} onPick={onPick} />
@@ -683,6 +744,9 @@ export type PostCellProps = {
   // a phone's card: how far its picture is drawn up into its head, and its reading and buttons
   lift?: number;
   rise?: number;
+  /* a phone Day's cover (the pager, DayLayer): the room its picture is centred in, in the card's px (the status bar's
+     foot to the band's top), whatever its shape; what it doesn't fill is its own blur, the picture melting into it */
+  room?: { top: number; bottom: number };
   onOpenTile: (post: StreamPost, element: HTMLElement) => void;
   // a tap on a card that isn't the one in view: the page brings it there. True when it is the one in view now after
   // all (the page rests on it, the scroll that brought it there not settled yet; or the tap stopped the page gliding
@@ -797,6 +861,7 @@ function PostCell({
   head = 0,
   lift = 0,
   rise = 0,
+  room,
   onOpenTile,
   onFocusCard,
   onFeeder,
@@ -807,6 +872,8 @@ function PostCell({
   const card = mode === 'today' && !shape.wide;
   const row = mode === 'today' && shape.wide;
   const frame = frameOf(mode, shape);
+  // a phone's Day card as a cover (nextMotion: COVER_BOX)
+  const cover = card && nextMotion();
   const stacked = card && depth;
   const headed = stacked && head > 0;
   /* A phone's card: its picture runs on up to the screen's very top (under the status bar), never anything made up in
@@ -815,8 +882,20 @@ function PostCell({
      chrome and reading are drawn `upChrome` up, the same on every card */
   const ratio = useMediaRatio(post.thumbnailUrl, post.mediaType === 'reel' ? REEL_RATIO : 1 / POST_ASPECT);
   const reach = card && head > 0 ? Math.max(0, head - lift) : 0;
-  const above = Math.min(reach, Math.max(0, Math.floor((ratio * frame.width - frame.height) / 2)));
-  const up = card ? lift + reach - above : 0;
+  /* (a cover shows all of a tall picture's top, from the screen's: its 4:5 lies that much lower, below the card's own top
+     if need be (up < 0), so a reel is whole, top to foot, never cut at the clock and ended short over the band) */
+  const tallTop = Math.max(0, Math.floor((ratio * frame.width - frame.height) / 2));
+  const above = cover && head > 0 ? tallTop : Math.min(reach, tallTop);
+  // (a cover's band, locked low; a short picture centred over it: the screen's top to the band's, the card's top at `head`)
+  const shutClear = cover ? Math.max(0, clear - DOCKLESS_DROP) : clear;
+  const coverFoot = cover ? deckFootOf(shape.w, shape.h, shutClear, lift, rise, true) : null;
+  const short = cover && ratio < COVER_TALL && head > 0;
+  const shortTop = coverFoot ? Math.max(Math.round(head * 0.6), Math.round((coverFoot.top + head - COVER_GAP - frame.height) / 2)) : 0;
+  /* (centred in its room: the whole picture (its 4:5 drawn `above` lower in its grown frame) in the middle of it, one
+     taller than the room centred on it too, running on under the band, never above the screen's top) */
+  const standing = cover && head > 0 && room != null;
+  const roomTop = room ? Math.max(-head, Math.round(room.top + (room.bottom - room.top - (frame.height + 2 * tallTop)) / 2)) : 0;
+  const up = standing ? -roomTop - tallTop : card ? (short ? head - shortTop : lift + reach - above) : 0;
   /* (the card a move into the Day view is about has its own top from the start, opened by the move as it grows
      (FeedStream): grown only once it rested, a reel's frame above its 4:5 came in under the clock as the move landed) */
   const arriving = card && focal && leaving != null && leaving !== 'today';
@@ -830,13 +909,20 @@ function PostCell({
   const grown = rests ? above : backTop;
   /* ...and on down past its 4:5 to its 5:8 (FRAME_SHARE), as much as there is of it: the frame's foot on the screen is its
      4:5's (its top on the screen's, the 4:5 drawn `above` lower) */
-  const below = rests ? Math.max(0, Math.min(Math.floor(spare), Math.round(frame.width * FRAME_SHARE) - frame.height - above)) : backBelow;
+  // (a cover's on down to the card's foot, as much as there is of it)
+  const belowRoom = cover ? shape.h + up - frame.height : Math.round(frame.width * FRAME_SHARE) - frame.height - above;
+  const below = rests ? Math.max(0, Math.min(Math.floor(spare), belowRoom)) : backBelow;
   const upChrome = card ? rise : 0;
   /* Its foot is the same on every card (deckFootOf): the reading stands in one place, and the ground falls over the
      picture and the picture's bleed in one place, whatever its picture's shape. Where the picture ends, and what of the
      ground's fall lies over it (and over the card under it) */
-  const deck = card ? deckFootOf(shape.w, shape.h, clear, lift, rise) : null;
   const pictureFoot = frame.height - up + below;
+  const deck = card ? coverFoot ?? deckFootOf(shape.w, shape.h, clear, lift, rise) : null;
+  // (a cover's blur: the whole card and its head, the screen's top to its foot)
+  const blurTop = -head;
+  const blurHeight = head + shape.h + (stacked ? DECK_TAIL : 0);
+  // where the picture stands in a grown frame (stream.css --st-pic-y)
+  const picY = grown ? `${(grown - (ratio * frame.width - frame.height + (card ? 2 : 0)) / 2).toFixed(2)}px` : undefined;
   const pictureFall = deck ? fallAt(deck, pictureFoot) : 1;
   const groundTop = pictureFoot - 2;
   const groundHeight = card ? shape.h - pictureFoot + 2 + (stacked ? DECK_TAIL : 0) : shape.h;
@@ -1042,7 +1128,8 @@ function PostCell({
       // (a tap on a clip only stops it; on a swiped carousel whose reading never left, it reads)
       if (clean === 'watch' || deck?.over) return;
     }
-    if (!measured) nudge();
+    // (a cover's opens on any post: who, the caption and the way to it are there before its first read)
+    if (!measured && !cover) nudge();
     else setRead(!openRef.current);
   };
   // (a click after a tap its touch already gave the card is that tap's)
@@ -1057,6 +1144,11 @@ function PostCell({
      too: its ▶, its arrow). Links are left to the browser */
   const touchRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const onCardTouchStart = (event: ReactTouchEvent<HTMLDivElement>) => {
+    // (a cover's: a touch on a gliding deck only stops it, as iOS has it: never a tap that opens its reading by chance)
+    if (cover) {
+      touchRef.current = null;
+      return;
+    }
     const touch = event.touches[0];
     touchRef.current = event.touches.length === 1 && touch && pageGliding() ? { x: touch.clientX, y: touch.clientY, t: performance.now() } : null;
   };
@@ -1088,6 +1180,9 @@ function PostCell({
       data-cell={cellKey}
       data-zid={zid ?? undefined}
       data-post-key={post.key}
+      // (a phone Day cover's picture, in its page's px: where a pinch out fills the screen from (DayLayer, fill))
+      data-fill-top={standing ? y + roomTop : undefined}
+      data-fill-h={standing ? frame.height + 2 * tallTop : undefined}
       data-kind="post"
       data-focal={focal ? '' : undefined}
       data-card={card ? '' : undefined}
@@ -1111,10 +1206,16 @@ function PostCell({
         // where its dark would show as a fringe; stacked, on past the card's own foot, behind the next one's corners)
         <div
           data-layer="bg"
-          className={cn('overflow-hidden bg-[#17171a]', !stacked && 'rounded-b-[28px]')}
-          style={{ left: 0, top: card ? groundTop : 0, width: shape.w, height: groundHeight }}
+          className={cn('overflow-hidden bg-[#17171a]', cover ? 'rounded-t-[28px]' : null, !stacked && 'rounded-b-[28px]')}
+          style={cover ? { left: 0, top: blurTop, width: shape.w, height: blurHeight } : { left: 0, top: card ? groundTop : 0, width: shape.w, height: groundHeight }}
         >
-          {deck ? (
+          {deck && cover ? (
+            // (a cover's: the picture's own blur wherever the picture isn't, dimmed a little)
+            <>
+              <Blur src={post.thumbnailUrl} className="inset-0" />
+              <span className="absolute inset-0" style={{ background: `rgb(0 0 0 / ${COVER_BLUR_DIM})` }} />
+            </>
+          ) : deck ? (
             // the picture's own colours run on under the reading, the ground falling over them (never whole)
             <>
               <Bleed src={post.thumbnailUrl} className="inset-0" />
@@ -1139,9 +1240,9 @@ function PostCell({
           top: -up - grown,
           width: frame.width,
           height: frame.height + grown + below,
-          borderRadius: frame.radius,
-          '--st-pic-top': up + grown ? `${up + grown}px` : undefined,
-          '--st-pic-y': grown ? `${(grown - (ratio * frame.width - frame.height + (card ? 2 : 0)) / 2).toFixed(2)}px` : undefined,
+          borderRadius: standing ? '0px' : frame.radius,
+          '--st-pic-top': up + grown > 0 ? `${up + grown}px` : undefined,
+          '--st-pic-y': picY,
           clipPath: backTop || backBelow ? `inset(${backTop}px 0px ${backBelow}px 0px round ${frame.radius})` : undefined,
         } as CSSProperties}
         {...(grid ? press : null)}
@@ -1149,7 +1250,7 @@ function PostCell({
         {/* the Day view's frame shows a landscape picture whole, over its own wash */}
         {/* (a card's, and its picture, stop a hair short of the frame's foot and its wash of its corners: drawn to the edge,
             their last pixels bleed past what covers them, as a line and a fringe) */}
-        {row || card ? <Wash src={post.thumbnailUrl} className={card ? 'bottom-[2px] rounded-t-[36px]' : undefined} /> : null}
+        {row || (card && !cover) ? <Wash src={post.thumbnailUrl} className={card ? 'bottom-[2px] rounded-t-[36px]' : undefined} /> : null}
         {/* the picture gives under the finger (inside the frame: the moves own the frame's transform), and never while
             the finger scrolls the page (press.ts) */}
         <span className={cn('absolute inset-x-0 top-0 block', card ? 'bottom-[2px]' : 'bottom-0 transition-transform duration-200 ease-out', grid ? 'group-data-[pressed]:scale-[0.97]' : null)}>
@@ -1175,12 +1276,22 @@ function PostCell({
             (where the ground over it is light enough to show them), the ground falling over it */}
         {/* (on every card: a picture reaching past where the ground is deep (a reel to its 5:8) ended on a line without it,
             its last of itself against its colours under the ground) */}
-        {deck ? <Bleed src={post.thumbnailUrl} ramp className="st-card-scrim" style={{ left: 0, right: 0, bottom: 0, height: BLEED_FEATHER }} /> : null}
-        {deck && pictureFoot > deck.fall ? (
+        {deck && !cover ? <Bleed src={post.thumbnailUrl} ramp className="st-card-scrim" style={{ left: 0, right: 0, bottom: 0, height: BLEED_FEATHER }} /> : null}
+        {/* (a cover's: a tall picture melts into its blur at its foot, the blur laid just where the card's own lies) */}
+        {cover && (!short || standing) ? (
+          <span aria-hidden="true" className="st-card-scrim pointer-events-none absolute inset-0 block overflow-hidden" style={standing && headed ? { maskImage: COVER_ENDS_MASK, WebkitMaskImage: COVER_ENDS_MASK } : { maskImage: COVER_MELT_MASK, WebkitMaskImage: COVER_MELT_MASK }}>
+            <Blur src={post.thumbnailUrl} className="inset-x-0" style={{ top: up + grown - head, height: blurHeight }} />
+            <span className="absolute inset-0" style={{ background: `rgb(0 0 0 / ${COVER_BLUR_DIM})` }} />
+          </span>
+        ) : null}
+        {/* (a standing cover's head melts the same way, in the same overlay: one layer, not two) */}
+        {deck && !cover && pictureFoot > deck.fall ? (
           <Tone src={post.thumbnailUrl} fall={[0, pictureFall]} className="st-card-scrim" style={{ left: 0, right: 0, bottom: 0, height: pictureFoot - deck.fall }} />
         ) : null}
         {/* ...and, under the status bar, is shaded for the clock, gone a little way below it */}
-        {up - lift + grown > 0 ? (
+        {/* (a cover at rest in the deck has the screen's own instead (DayLayer): one carried up by the card coming in
+            showed as a dark band along its edge) */}
+        {up - lift + grown > 0 && !(cover && stacked) ? (
           <span
             aria-hidden="true"
             data-back-shade={backTop ? '' : undefined}
@@ -1218,8 +1329,13 @@ function PostCell({
         ) : null}
       </div>
 
-      {card ? (
+
+      {/* (a phone Day's cover in the pager has none: the Day's band reads for it (DayBand); built hidden on every mounted
+          card, it was most of a card's mount for nothing) */}
+      {card && !standing ? (
         <div data-layer="chrome" className="pointer-events-none overflow-hidden rounded-[28px]" style={{ left: 0, top: -upChrome, width: shape.w, height: shape.h, '--st-chrome-drop': upChrome ? `${upChrome}px` : undefined } as CSSProperties}>
+          {/* (a cover's: everything darkens a little under its band, one plain gradient, whatever lies there) */}
+          {cover && deck ? <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 block" style={{ top: deck.top + upChrome - SCRIM_ABOVE, background: scrimFall(0, SCRIM_ABOVE + 24, COVER_DIM) }} /> : null}
           <CardChrome
             post={post}
             feeder={feeder}
@@ -1229,8 +1345,10 @@ function PostCell({
             standout={standout}
             date={dateParts}
             live
-            clear={clear}
+            clear={shutClear}
+            openClear={shutClear}
             foot={deck ?? { roomy: false, box: 0 }}
+            cover={cover}
             parts={{ read: readRef, wait: waitRef, inner: innerRef, more: moreRef, shade: shadeRef, toggle: toggleRef, ring: ringRef, strip: stripRef }}
             pick={pick}
             onPick={setPick}
@@ -1268,7 +1386,7 @@ function PostCell({
       ) : null}
       {cardOut && leavingShape ? (
         <div data-layer="chrome-out" className="pointer-events-none" style={{ left: 0, top: 0, width: leavingShape.w, height: leavingShape.h }}>
-          <CardChrome post={post} feeder={leavingFeeder ?? feeder} solo={solo} width={leavingShape.w} height={leavingShape.h} standout={standout} date={leavingDate ? groupParts(leavingDate, 'day', istDay()) : dateParts} clear={leavingShape.clear} foot={deckFootOf(leavingShape.w, leavingShape.h, leavingShape.clear ?? 0, leavingShape.lift ?? 0, leavingShape.rise ?? 0)} />
+          <CardChrome post={post} feeder={leavingFeeder ?? feeder} solo={solo} width={leavingShape.w} height={leavingShape.h} standout={standout} date={leavingDate ? groupParts(leavingDate, 'day', istDay()) : dateParts} clear={leavingShape.clear} foot={deckFootOf(leavingShape.w, leavingShape.h, leavingShape.clear ?? 0, leavingShape.lift ?? 0, leavingShape.rise ?? 0, nextMotion())} cover={nextMotion()} />
         </div>
       ) : null}
       {rowOut && leavingShape ? (

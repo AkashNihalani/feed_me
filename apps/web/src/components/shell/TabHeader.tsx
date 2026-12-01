@@ -425,7 +425,9 @@ export type TabHeaderConfig = {
   // `art` (a picture), its line `label`, and a tap on it goes back (the swipes, the pull and the hold stay as they are).
   // `turn` (no art): the face is who you're on still; it shows that first, then turns into the way back, stepping aside
   // into a badge, and the line under the name says where back goes (`note`)
-  back?: { label: string; note?: string | null; art: string | null; turn?: boolean; onBack: () => void } | null;
+  // `onUp`: a swipe up on the dock opens what it is inside's quick scroll (a Day card's reel), in place of the layers; the
+  // finger that opened it goes on telling where it is (move) and when it lets go (end)
+  back?: { label: string; note?: string | null; art: string | null; turn?: boolean; onBack: () => void; onUp?: (phase: 'open' | 'move' | 'end', x: number, y: number) => void } | null;
   // the dock has turned into something of the page's own (a picked post's line, a sheet), and stands down for it
   dockAway?: boolean;
   // a laptop up, the control the side rail docks at its foot (by default the same one; null: none there), and its name

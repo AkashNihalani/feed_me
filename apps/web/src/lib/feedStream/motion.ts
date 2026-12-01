@@ -61,7 +61,7 @@ const ENTER_EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
 
 /* The carry's curve (cubic-bezier 0.3, 0.3, 0.2, 1), solved here so its samples can drive a picture's counter-scale
    too (the counter-scale is not itself a bezier) */
-function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
+export function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => number {
   const cx = 3 * x1;
   const bx = 3 * (x2 - x1) - cx;
   const ax = 1 - cx - bx;
@@ -127,16 +127,55 @@ export function startFlight(hold = 0): Flight {
   return { animations: [], cleanups: [], ended: false, hold };
 }
 
-// a held flight's pieces all set moving now, from their start (each keeps its own delay after it)
-export function releaseFlight(flight: Flight) {
+/* a held flight's pieces all set moving now, from their start (each keeps its own delay after it). `lead`: they hold
+   their first pose this much longer, inside their own clocks, so a heavy frame right after the release (WebKit hands the
+   release over with the next frame it draws) eats only that stillness, never the start of the move: a close released
+   bare jumped a third of the way in one frame (filmed Nov 29) */
+export function releaseFlight(flight: Flight, lead = 0) {
   const hold = flight.hold;
   if (flight.ended || hold <= 0) return;
   flight.hold = 0;
+  const from = Math.max(0, hold - Math.min(Math.max(0, lead), hold));
   flight.animations.forEach((animation) => {
     // one cancelled since (a newer move took over): setting its time would bring it back, paused at its start
     if (animation.playState === 'idle') return;
     const now = animation.currentTime;
-    if (typeof now !== 'number' || now < hold) animation.currentTime = hold;
+    if (typeof now !== 'number' || now < from) animation.currentTime = from;
+  });
+}
+
+/* Every piece of a laid flight given `lead` ms of its first pose INSIDE its own keyframes, before it moves. WebKit shows
+   a move's first frame a while after its clock starts; a delay or a held release doesn't help (its release has the same
+   latency), so the start of the move itself was skipped: a close from a drag jumped a third of the way in one frame
+   (filmed Nov 29; Read's moves the same, fixed the same way Nov 25). Keyframes are remapped behind the still stretch; an
+   easing over the whole effect goes onto its one segment (two keyframes) or onto each (more) */
+export function padFlight(flight: Flight, lead: number) {
+  if (lead <= 0 || flight.ended) return;
+  const clean = (frame: ComputedKeyframe): Keyframe => {
+    const out: Record<string, unknown> = {};
+    Object.entries(frame).forEach(([key, value]) => {
+      if (key !== 'computedOffset' && key !== 'offset' && key !== 'composite' && key !== 'easing') out[key] = value;
+    });
+    return out as Keyframe;
+  };
+  flight.animations.forEach((animation) => {
+    const effect = animation.effect;
+    if (!(effect instanceof KeyframeEffect) || animation.playState === 'idle') return;
+    const timing = effect.getTiming();
+    const duration = typeof timing.duration === 'number' ? timing.duration : 0;
+    const frames = effect.getKeyframes();
+    if (duration <= 0 || frames.length < 2) return;
+    const total = duration + lead;
+    const still = lead / total;
+    const whole = timing.easing && timing.easing !== 'linear' ? timing.easing : null;
+    const out: Keyframe[] = [{ ...clean(frames[0]), offset: 0, easing: 'linear' }];
+    frames.forEach((frame, index) => {
+      const next: Keyframe = { ...clean(frame), offset: still + (1 - still) * frame.computedOffset };
+      if (index < frames.length - 1) next.easing = whole ?? frame.easing ?? 'linear';
+      out.push(next);
+    });
+    effect.setKeyframes(out);
+    effect.updateTiming({ duration: total, easing: 'linear' });
   });
 }
 

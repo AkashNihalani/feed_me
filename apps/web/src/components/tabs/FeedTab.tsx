@@ -32,6 +32,8 @@ import { HEADER_CONTROL, headerChoice, useTabHeader } from '@/components/shell/T
 import { normalizeHandle, titleCase } from '@/lib/feedLabels';
 import { feederLookup, useFeeds, type AppFeed } from '@/lib/feedsStore';
 import { ZOOM_LABEL, ZOOM_ORDER, relativeTime, scopeKey, type FeedMode, type FeedOrder, type StreamFeeder, type StreamScope } from '@/lib/feedStream/contract';
+import { nextMotion } from '@/lib/feedStream/nextMotion';
+import { dayFloatOn } from '@/components/feed/stream/DayStage';
 import { useStreamIndex } from '@/lib/feedStream/store';
 import { initialMode } from '@/lib/feedStream/zoom';
 import { acquireRootPageScroll } from '@/lib/rootScrollMode';
@@ -191,6 +193,8 @@ const FeedHeader = memo(function FeedHeader({ feeds, mode, backTo, compressed, f
   onIntent: (pick: { feedId: string | null; handle: string | null }) => void;
 }) {
   const live = resolvePick(feeds, useTabScope());
+  // (the floating Day, ?day=float: a phone's, read off the browser's own store)
+  const floatDay = typeof window !== 'undefined' && dayFloatOn();
   const liveFeed = feeds && live.feedId ? feeds.find((feed) => feed.id === live.feedId) ?? null : null;
   const label = live.handle ? `@${live.handle}` : liveFeed ? titleCase(liveFeed.title) : 'All feeds';
   const railFeeds = useMemo(() => (feeds ?? []).map((feed) => ({
@@ -216,7 +220,10 @@ const FeedHeader = memo(function FeedHeader({ feeds, mode, backTo, compressed, f
     eyebrow: 'Feed · newest posts',
     label,
     control: <FeedControl mode={mode} onModeChange={onModeChange} onModeIntent={onModeIntent} />,
-    choice: headerChoice({ name: 'Zoom', value: mode, options: ZOOM_ORDER, label: (zoom) => ZOOM_LABEL[zoom], onChange: onModeChange }),
+    /* (the floating Day: the dock only sinks away as a post opens and rises back as it goes home, so it keeps the grid's
+       own words the whole time; it read "Back to week · Day" before it moved and swapped back after it landed, user Dec 1:
+       "the dock's transition from Day to grid is terrible") */
+    choice: headerChoice({ name: 'Zoom', value: floatDay && mode === 'today' ? backTo : mode, options: ZOOM_ORDER, label: (zoom) => ZOOM_LABEL[zoom], onChange: onModeChange }),
     controlLabel: 'Zoom',
     compressed,
     // none yet means still loading (the header keeps the rail it has)
@@ -230,7 +237,12 @@ const FeedHeader = memo(function FeedHeader({ feeds, mode, backTo, compressed, f
     onIntent,
     // a Day card (inside the feed, a post at a time): the dock is the way back to the grid it came from. Who you're on
     // shows first, then the face turns into the way back (Dock: back.turn); the dock lives on a phone, so only there
-    back: mode === 'today' ? { label, note: `Back to ${backTo === 'month' ? 'month' : 'week'}`, art: null, turn: true, onBack: () => onModeChange(backTo) } : null,
+    /* (a phone's Day as covers has the dock standing down (dockAway): its face turning into the way back was never seen
+       there, only its turning back as the Day went home, a shift on the grid after it (user, Nov 30): no turn there) */
+    back: mode === 'today' && !floatDay ? { label, note: `Back to ${backTo === 'month' ? 'month' : 'week'}`, art: null, turn: !nextMotion(), onBack: () => onModeChange(backTo) } : null,
+    // (a phone's Day as covers is the whole screen: the way back is a swipe right or a pinch in on the post, its quick
+    // scroll a long press; the dock stands down for it)
+    dockAway: mode === 'today' && nextMotion(),
   });
   return null;
 });

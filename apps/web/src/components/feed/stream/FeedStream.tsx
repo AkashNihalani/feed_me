@@ -48,6 +48,7 @@ import {
 import { flushSync } from 'react-dom';
 import DayLayer, { note as dayNote, type DayLayerHandle, type DayStart } from '@/components/feed/stream/DayLayer';
 import DayWide from '@/components/feed/stream/DayWide';
+import DayStage, { dayFloatOn, dayStageOn } from '@/components/feed/stream/DayStage';
 import DayStamp from '@/components/feed/stream/DayStamp';
 import MoreTile from '@/components/feed/stream/MoreTile';
 import PostCell, { PlaceholderCell, type CellShape } from '@/components/feed/stream/PostCell';
@@ -124,6 +125,7 @@ import { breakpointOf, initialMode, springBack, stepMode, toggledMode, writeStor
 import { useAppHaptics } from '@/lib/haptics';
 import { acquireRootPageScroll } from '@/lib/rootScrollMode';
 import { pinToScreen, stillFrame, unsnap, whenDrawn, type StillFrame } from '@/lib/feedStream/stillFrame';
+import { nextMotion } from '@/lib/feedStream/nextMotion';
 import { markScrollJump, type ScrollJump } from '@/lib/useCompressedOnScroll';
 import { MOVE_PACE, TEMPO, moveMs, ms } from '@/lib/tempo';
 import { afterDrawn } from '@/lib/webkitMotion';
@@ -1872,6 +1874,13 @@ function FeedStream({
      commit at the scroll it opens at, and the move (below) carries every piece from where it was */
   /* ── a phone's Day: the layer over the grid ── */
 
+  /* NEXT MOTION (nextMotion.ts): the post last opened, tapped or left in a Day's view. A zoom between Week and Month with
+     nothing else picked is about it while it is near the screen (before: Month, ranked, put you at its newest week, or
+     wherever its middle tile's week was) */
+  const pickedRef = useRef<string | null>(null);
+  // a Day going home (its close asked, not yet landed), and the post tapped meanwhile
+  const dayClosingRef = useRef(false);
+  const pendingDayRef = useRef<{ key: string; day: string | null } | null>(null);
   const openDay = useCallback((key: string | null, day: string | null, instant: boolean) => {
     if (dayOpenRef.current) return;
     daySeqRef.current += 1;
@@ -1880,10 +1889,20 @@ function FeedStream({
     setDayOpen(start);
   }, []);
   // the layer gone (closed, or a width with no layer): the page as it was
-  const closedDay = useCallback(() => {
+  const closedDay = useCallback((key?: string | null) => {
+    if (key && nextMotion()) pickedRef.current = key;
     dayOpenRef.current = null;
+    dayClosingRef.current = false;
     setDayOpen(null);
-  }, []);
+    // (a post tapped while it went home: opened once the layer it went with is gone, two frames on)
+    if (pendingDayRef.current) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const pending = pendingDayRef.current;
+        pendingDayRef.current = null;
+        if (pending && !dayOpenRef.current) openDay(pending.key, pending.day, false);
+      }));
+    }
+  }, [openDay]);
   const dropDay = useCallback(() => {
     if (!dayOpenRef.current) return;
     const root = rootRef.current;
@@ -1909,6 +1928,14 @@ function FeedStream({
   useIsoLayoutEffect(() => {
     setDayHost(rootRef.current?.parentElement ?? null);
   }, []);
+  /* the floating Day's wall (?day=float, a phone's): every tile's number on a tag of the dock's glass, never on its picture,
+     so it is the same thing, in the same ink, on the wall and in the Day's reading (dayStage.css: html[data-fm-tags]) */
+  const tagged = Boolean(metrics && dayLayerOn(metrics) && dayFloatOn());
+  useIsoLayoutEffect(() => {
+    if (!tagged) return undefined;
+    document.documentElement.setAttribute('data-fm-tags', '');
+    return () => document.documentElement.removeAttribute('data-fm-tags');
+  }, [tagged]);
   const dayTile = useCallback((key: string) => layerRef.current?.querySelector<HTMLElement>(`:scope > [data-cell="${CSS.escape(`p:${key}`)}"]`) ?? null, []);
   // the page's scroll that brings a post's tile on screen (null: it is on screen already, or the grid hasn't it)
   const placeDayTile = useCallback((key: string): number | null => {
@@ -1917,10 +1944,14 @@ function FeedStream({
     if (!current || at == null) return null;
     const item = current.items[at];
     const vh = window.innerHeight;
+    const room = Math.max(0, (document.scrollingElement ?? document.documentElement).scrollHeight - vh);
+    const mid = clamp(Math.round(originRef.current + item.y + item.h / 2 - vh * 0.45), 0, room);
+    /* next motion: the grid comes to the post, its tile always laid mid-screen under the Day, so every way home is the
+       same short move (before, the tile stayed wherever it was on screen and the picture flew to it from there) */
+    if (nextMotion()) return Math.abs(mid - window.scrollY) < 24 ? null : mid;
     const top = originRef.current + item.y - window.scrollY;
     if (top + item.h >= DAY_TILE_TOP && top <= vh - DAY_TILE_FOOT) return null;
-    const room = Math.max(0, (document.scrollingElement ?? document.documentElement).scrollHeight - vh);
-    return clamp(Math.round(originRef.current + item.y + item.h / 2 - vh * 0.45), 0, room);
+    return mid;
   }, []);
 
   const zoomTo = useCallback((next: FeedMode, options: ZoomOptions = {}) => {
@@ -1938,9 +1969,16 @@ function FeedStream({
       const size = metricsRef.current;
       if (next === 'today') {
         uncover();
-        if (dayOpenRef.current) return;
-        if (size && options.remember !== false) writeStoredMode(breakpointOf(viewOf(size)), 'today');
         const focalKey = options.focal?.postKey ?? null;
+        // (a Day still going home: the post tapped meanwhile opens as soon as it has landed, never a tap lost)
+        if (dayOpenRef.current) {
+          if (dayClosingRef.current && focalKey) {
+            const at = layoutRef.current?.byPost.get(focalKey);
+            pendingDayRef.current = { key: focalKey, day: at != null ? layoutRef.current?.items[at]?.day ?? null : null };
+          }
+          return;
+        }
+        if (size && options.remember !== false) writeStoredMode(breakpointOf(viewOf(size)), 'today');
         dayNote(`zoomTo today focal ${focalKey ? focalKey.slice(0, 9) : 'none'} ${new Error().stack?.split('\n').slice(2, 4).map((line) => line.trim().slice(0, 40)).join(' < ') ?? ''}`);
         const at = focalKey ? layoutRef.current?.byPost.get(focalKey) : undefined;
         const place = focalKey ? { key: focalKey, day: at != null ? layoutRef.current?.items[at]?.day ?? null : null } : postInView();
@@ -1952,8 +1990,9 @@ function FeedStream({
         if (size && options.remember !== false) writeStoredMode(breakpointOf(viewOf(size)), next);
         dayNote(`zoomTo ${next} closes ${new Error().stack?.split('\n').slice(2, 4).map((line) => line.trim().slice(0, 40)).join(' < ') ?? ''}`);
         // (out onto the grid it lies over; another grid than that one, a zoom between grids after)
+        dayClosingRef.current = true;
         dayLayerRef.current?.close(() => {
-          if (next !== modeRef.current) zoomToRef.current?.(next, { remember: false });
+          if (!pendingDayRef.current && next !== modeRef.current) zoomToRef.current?.(next, { remember: false });
         });
         return;
       }
@@ -1998,6 +2037,12 @@ function FeedStream({
        the last zoom left it), that zoom's post again, where it stood then (picked afresh from the middle of the screen,
        a round trip would come back on a neighbour, or lose your week to a month's highlights); else where you are: the
        start of the posts while it is on screen, the post in view, or the month */
+    if (nextMotion() && !options.focal && !options.point && pickedRef.current) {
+      const at = was.byPost.get(pickedRef.current);
+      const item = at != null ? was.items[at] : null;
+      const top = item ? base + item.y - scrollY : 0;
+      if (item && top + item.h > -vh * 0.5 && top < vh * 1.5) options = { ...options, focal: { postKey: pickedRef.current } };
+    }
     let picked = options.focal?.zid ?? null;
     if (!picked && options.focal?.postKey) {
       const at = was.byPost.get(options.focal.postKey);
@@ -2947,7 +2992,10 @@ function FeedStream({
   useImperativeHandle(ref, () => ({
     setMode: (next: FeedMode) => zoomTo(next),
     leaveDay: (then: () => void) => {
-      if (dayOpenRef.current && dayLayerRef.current) dayLayerRef.current.close(then);
+      if (dayOpenRef.current && dayLayerRef.current) {
+        dayClosingRef.current = true;
+        dayLayerRef.current.close(then);
+      }
       else then();
     },
     scrollToNewest,
@@ -2958,8 +3006,15 @@ function FeedStream({
 
   // a post's @handle: the tab opens that feeder's page (one function for good: the cells are memoised)
   const feederTap = useCallback((handle: string) => callbacksRef.current.onFeeder?.(handle), []);
+  // a phone's Day cover swiped right or pinched in: home to the grid it lies over
+  const dayBack = useCallback(() => {
+    const grid = modeRef.current;
+    if (!grid || grid === 'today' || !dayOpenRef.current) return;
+    zoomToRef.current?.(grid);
+  }, []);
   const actions = useMemo<PieceActions>(() => ({
     openTile: (post, element) => {
+      if (nextMotion()) pickedRef.current = post.key;
       const rect = element.getBoundingClientRect();
       const zid = element.closest<HTMLElement>('[data-zid]')?.dataset.zid ?? null;
       zoomTo('today', { focal: { zid, postKey: post.key }, point: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } });
@@ -4049,6 +4104,23 @@ function FeedStream({
           onClosed={closedDay}
           onFeeder={scope.handle ? undefined : feederTap}
         />
+      ) : dayOpen && metrics && index && dayHost && dayLayerOn(metrics) && dayStageOn() ? (
+        <DayStage
+          ref={dayLayerRef}
+          start={dayOpen}
+          scope={scope}
+          index={index}
+          feeders={feeders}
+          size={metrics}
+          host={dayHost}
+          page={dayPage}
+          tileOf={dayTile}
+          placeTile={placeDayTile}
+          onClosed={closedDay}
+          onFeeder={scope.handle ? undefined : feederTap}
+          onBack={dayBack}
+          home={mode === 'month' ? 'Month' : 'Week'}
+        />
       ) : dayOpen && metrics && index && dayHost && dayLayerOn(metrics) ? (
         <DayLayer
           ref={dayLayerRef}
@@ -4063,6 +4135,7 @@ function FeedStream({
           placeTile={placeDayTile}
           onClosed={closedDay}
           onFeeder={scope.handle ? undefined : feederTap}
+          onBack={nextMotion() ? dayBack : undefined}
         />
       ) : null}
       <div

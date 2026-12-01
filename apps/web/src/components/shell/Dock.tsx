@@ -109,6 +109,8 @@ const PULL_V = 1.95;
 const PULL_A = 14;
 // let go past this much of the pull, they open
 const PULL_TAKES = 0.32;
+// inside a Day card, how far a swipe up on the dock goes before its reel opens
+const UP_TAKES = 18;
 // scrolled down this far one way (pt), the bar folds into its handle; back up as far, or at the page's top or foot, it
 // opens again (Safari's toolbar does the same, so the two move together)
 const FOLD_TRAVEL = 36;
@@ -163,7 +165,7 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 const magnet = (t: number) => t ** 3 / (t ** 3 + (1 - t) ** 3);
 
 // (`ring`: how far round a sideways swipe has drawn the hero's ring, 0 → 1; `raw`: how much of a pull up the finger has made)
-type Gesture = { id: number; x0: number; y0: number; mode: null | 'pull' | 'swipe' | 'drop' | 'idle'; wasOpen: boolean; locked: boolean; lastX: number; lastT: number; v: number; ring: number; raw: number };
+type Gesture = { id: number; x0: number; y0: number; mode: null | 'pull' | 'swipe' | 'drop' | 'idle' | 'up'; wasOpen: boolean; locked: boolean; lastX: number; lastT: number; v: number; ring: number; raw: number };
 type RingParts = { right: HTMLElement | null; left: HTMLElement | null; lead: HTMLElement | null; start: HTMLElement | null; end: HTMLElement | null };
 
 // the swipe's marks: the dock plain again with none of them
@@ -334,7 +336,10 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
     const frost = frostRef.current;
     // (held through a choice's move: it lifts on its own clock)
     if (frost && !frostHold.current) {
-      frost.style.opacity = clamp(p * 1.5, 0, 1).toFixed(3);
+      /* (whole from the first step, and grown up from the screen's foot with the pull, never faded in: WebKit blurs nothing
+         under a frost till its fade is whole, and the page went from sharp to frosted at one frame, filmed Dec 1) */
+      frost.style.opacity = p > 0.001 ? '1' : '0';
+      frost.style.transform = p < 0.999 ? `scaleY(${carryCurve(clamp(p * 1.25, 0, 1)).toFixed(4)})` : '';
       // only drawn while there is something to frost for
       if (p > 0.001) {
         if (frost.dataset.live === undefined) markCard(document.documentElement.dataset.feedCard !== undefined);
@@ -357,7 +362,8 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
     const frost = frostRef.current;
     if (!frost) return;
     const p = motion.current.p;
-    frost.style.opacity = clamp(p * 1.5, 0, 1).toFixed(3);
+    frost.style.opacity = p > 0.001 ? '1' : '0';
+    frost.style.transform = p < 0.999 ? `scaleY(${carryCurve(clamp(p * 1.25, 0, 1)).toFixed(4)})` : '';
     if (p > 0.001) frost.dataset.live = '';
     else {
       delete frost.dataset.live;
@@ -369,6 +375,7 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
     if (!frost || reducedMotion()) return;
     dropFrostHold();
     frost.style.opacity = '1';
+    frost.style.transform = '';
     frost.dataset.live = '';
     let timer = 0;
     const lift = () => {
@@ -378,13 +385,15 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
       window.clearTimeout(timer);
       // (where the screen is now: a page that moved its scroll as it set off)
       if (frost.parentElement) frost.style.top = `${-frost.parentElement.getBoundingClientRect().top}px`;
-      hold.lift = frost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FROST_LIFT_MS, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'forwards' });
+      // (lowered back into the screen's foot, as it came: a frost faded out lost its blur at once, WebKit's)
+      hold.lift = frost.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(0)' }], { duration: FROST_LIFT_MS, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'forwards' });
       hold.lift.onfinish = () => {
         if (frostHold.current !== hold) return;
         hold.stop();
         frostHold.current = null;
         hold.lift?.cancel();
         frost.style.opacity = '0';
+        frost.style.transform = '';
         if (motion.current.p <= 0.001) {
           delete frost.dataset.live;
           markCard(false);
@@ -1133,6 +1142,10 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
       if (!g.wasOpen && Math.abs(dx) > Math.abs(dy) * 1.2) {
         g.mode = 'swipe';
         startSwipe();
+      } else if (back?.onUp && !me && !g.wasOpen && dy > 0) {
+        // (inside a Day card: up opens its reel; the layers stay shut)
+        g.mode = 'up';
+        releasePush();
       } else if (dy > 0 || g.wasOpen) {
         g.mode = 'pull';
         releasePush();
@@ -1152,6 +1165,14 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
     }
     if (g.mode === 'drop') {
       pull.current?.move(-dy, event.clientX);
+      return;
+    }
+    if (g.mode === 'up') {
+      if (!g.locked && dy >= UP_TAKES) {
+        g.locked = true;
+        playHaptic('pick');
+        back?.onUp?.('open', event.clientX, event.clientY);
+      } else if (g.locked) back?.onUp?.('move', event.clientX, event.clientY);
       return;
     }
     if (g.mode === 'pull') {
@@ -1213,7 +1234,8 @@ export default function Dock({ tab, me = false }: { tab: DockTab; me?: boolean }
       pull.current?.end(event.timeStamp, cancelled);
       return;
     }
-    if (g.mode === 'idle') {
+    if (g.mode === 'up' && g.locked) back?.onUp?.('end', event.clientX, event.clientY);
+    if (g.mode === 'idle' || g.mode === 'up') {
       releasePush();
       return;
     }

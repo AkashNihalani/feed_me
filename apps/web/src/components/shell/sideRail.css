@@ -186,3 +186,13 @@
     transition-delay: 0ms;
   }
 }
+
+/* NEXT MOTION (lib/feedStream/nextMotion.ts): over a wide Day in its post's colours the rail is the Day's, white on its
+   dark (as the phone's dock is over a card), from the moment the Day's ground stands whole under it till the Day sets off
+   home (DayWide railOver) */
+html[data-wide-day='a'] .fm-rail {
+  --fm-fg: #ffffff;
+  --fm-fg-rgb: 255 255 255;
+  --fm-page: #141416;
+  --fm-shadow-rgb: 0 0 0;
+}

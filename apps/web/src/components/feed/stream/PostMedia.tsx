@@ -101,7 +101,10 @@ function markIfLoaded(img: HTMLImageElement | null) {
 function markLoaded(event: SyntheticEvent<HTMLImageElement>) {
   const img = event.currentTarget;
   markShape(img);
-  if (performance.now() - (born.get(img) ?? 0) < INSTANT_MS) {
+  /* (a phone Day's cover: there as soon as it has loaded, never developing in over its blur. Waiting on decode() there
+     held a picture back for seconds (filmed Nov 30: a post opened as its blur alone until the next swipe), and a fade in
+     over the blur read as a shadow coming off the post as it settled) */
+  if (performance.now() - (born.get(img) ?? 0) < INSTANT_MS || img.closest('.st-day-deck')) {
     img.dataset.instant = '';
     img.dataset.loaded = '';
     return;
@@ -161,6 +164,10 @@ function washOf(src: string): Promise<HTMLCanvasElement | null> {
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
     // where the canvas filter exists (it is only ever drawn this small)
+    // (over the picture drawn plain first: the blur alone fades its edges to nothing, and stretched over a frame that is
+    // a soft rim, round at the corners, the picture showing through it: a frost laid on the picture showed one)
+    if ('filter' in context) context.filter = 'saturate(1.25)';
+    context.drawImage(image, 0, 0, wash.width, wash.height);
     if ('filter' in context) context.filter = 'blur(0.8px) saturate(1.25)';
     context.drawImage(image, 0, 0, wash.width, wash.height);
     if (washes.size >= WASH_KEEP) washes.delete(washes.keys().next().value as string);
@@ -387,7 +394,7 @@ function makeBleed(src: string, wash: HTMLCanvasElement): HTMLCanvasElement | nu
   return one[0];
 }
 
-export const Bleed = memo(function Bleed({ src, ramp = false, className, style }: { src: string | null; ramp?: boolean; className?: string; style?: CSSProperties }) {
+export const Bleed = memo(function Bleed({ src, ramp = false, settle = false, className, style }: { src: string | null; ramp?: boolean; settle?: boolean; className?: string; style?: CSSProperties }) {
   const boxRef = useRef<HTMLSpanElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   useIsoLayoutEffect(() => {
@@ -399,10 +406,28 @@ export const Bleed = memo(function Bleed({ src, ramp = false, className, style }
       const bleed = live && wash ? makeBleed(src, wash) : null;
       if (!bleed) return;
       canvas.width = BLEED_ACROSS;
-      canvas.height = ramp ? 32 : 1;
+      canvas.height = ramp || settle ? 32 : 1;
       const context = canvas.getContext('2d');
       if (!context) return;
       context.drawImage(bleed, 0, 0, BLEED_ACROSS, canvas.height);
+      // (`settle`: its colours run on into their one mean as they go down, never on as stripes the screen's height)
+      if (settle) {
+        const one = blank(1, 1);
+        const mean = blank(BLEED_ACROSS, canvas.height);
+        if (one && mean) {
+          one[1].drawImage(bleed, 0, 0, BLEED_ACROSS, 1, 0, 0, 1, 1);
+          mean[1].drawImage(one[0], 0, 0, BLEED_ACROSS, canvas.height);
+          const fade = mean[1].createLinearGradient(0, 0, 0, canvas.height * 0.6);
+          for (let step = 0; step <= 8; step += 1) {
+            const t = step / 8;
+            fade.addColorStop(t, `rgba(0, 0, 0, ${(t * t * (3 - 2 * t)).toFixed(3)})`);
+          }
+          mean[1].globalCompositeOperation = 'destination-in';
+          mean[1].fillStyle = fade;
+          mean[1].fillRect(0, 0, BLEED_ACROSS, canvas.height);
+          context.drawImage(mean[0], 0, 0);
+        }
+      }
       if (ramp) {
         // (in with no edge at either end: the picture is itself at its top, all bleed at its foot)
         const alpha = context.createLinearGradient(0, 0, 0, canvas.height);
@@ -424,10 +449,94 @@ export const Bleed = memo(function Bleed({ src, ramp = false, className, style }
     return () => {
       live = false;
     };
-  }, [src, ramp]);
+  }, [src, ramp, settle]);
   return (
     <span ref={boxRef} aria-hidden="true" className={cn('st-tone pointer-events-none absolute block overflow-hidden', className)} style={style}>
       {src ? <canvas ref={canvasRef} width={1} height={1} className="st-tone-own absolute inset-0 block h-full w-full" /> : null}
+    </span>
+  );
+});
+
+/* ── a picture's blur (a phone's Day cover: what the picture doesn't fill) ──────
+   Drawn once: the picture 64px across, blurred in the canvas itself (over itself drawn plain, so its edges stay whole;
+   where the canvas has no filter, shrunk to a few pixels and grown back, the same softness), then stretched over the
+   card. Already soft before it is stretched, so it is smooth at any size (the wash, 24px and barely blurred, showed its
+   pixels stretched that far). Nothing filtered live, nothing moving */
+
+const BLUR_W = 64;
+const BLUR_KEEP = 120;
+const blurs = new Map<string, HTMLCanvasElement>();
+/* A picture's blur made now, if the picture is already here (in the browser's memory: drawn somewhere on the page, a
+   reel's thumbnail, a warmed one): its first frame has its blur, never a dark strip where it isn't, then the blur coming
+   in (user, Nov 30: "black strips… a shadow blur which comes on swipe"). Null when it has to be fetched first */
+function blurNow(src: string): HTMLCanvasElement | null {
+  const kept = blurs.get(src);
+  if (kept) return kept;
+  const image = new Image();
+  image.src = src;
+  if (!image.complete || !image.naturalWidth) return null;
+  return blurFrom(src, image);
+}
+function blurOf(src: string): Promise<HTMLCanvasElement | null> {
+  const now = blurNow(src);
+  if (now) return Promise.resolve(now);
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = src;
+  return image.decode().then(() => blurFrom(src, image), () => null);
+}
+function blurFrom(src: string, image: HTMLImageElement): HTMLCanvasElement | null {
+  {
+    if (!image.naturalWidth) return null;
+    const height = Math.max(1, Math.round((BLUR_W * image.naturalHeight) / image.naturalWidth));
+    const made = blank(BLUR_W, height);
+    if (!made) return null;
+    const [canvas, context] = made;
+    context.drawImage(image, 0, 0, BLUR_W, height);
+    // (Safari before 18 has no canvas filter: it reads as undefined)
+    const canFilter = typeof (context as { filter?: unknown }).filter === 'string';
+    if (canFilter) {
+      context.filter = 'blur(5px) saturate(1.2)';
+      context.drawImage(image, 0, 0, BLUR_W, height);
+    } else {
+      const small = blank(8, Math.max(1, Math.round((8 * height) / BLUR_W)));
+      if (small) {
+        small[1].drawImage(image, 0, 0, small[0].width, small[0].height);
+        context.drawImage(small[0], 0, 0, BLUR_W, height);
+      }
+    }
+    if (blurs.size >= BLUR_KEEP) blurs.delete(blurs.keys().next().value as string);
+    blurs.set(src, canvas);
+    return canvas;
+  }
+}
+// (a cover's blur drawn ahead, so a move that opens the cover has it whole from its first frame: DayLayer)
+export const warmBlur = (src: string | null | undefined): Promise<unknown> => (src ? blurOf(src) : Promise.resolve(null));
+
+export const Blur = memo(function Blur({ src, className, style }: { src: string | null; className?: string; style?: CSSProperties }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useIsoLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !src) return undefined;
+    let live = true;
+    const draw = (made: HTMLCanvasElement | null) => {
+      if (!live || !made) return;
+      canvas.width = made.width;
+      canvas.height = made.height;
+      canvas.getContext('2d')?.drawImage(made, 0, 0);
+      canvas.dataset.ready = '';
+    };
+    // (there at once when the picture is here: drawn before the first paint, no fade)
+    const kept = blurNow(src);
+    if (kept) draw(kept);
+    else void blurOf(src).then(draw);
+    return () => {
+      live = false;
+    };
+  }, [src]);
+  return (
+    <span aria-hidden="true" className={cn('pointer-events-none absolute block overflow-hidden', className)} style={style}>
+      {src ? <canvas ref={canvasRef} width={1} height={1} className="st-blur absolute inset-0 block h-full w-full object-cover" /> : null}
     </span>
   );
 });
@@ -591,9 +700,11 @@ function SlideVideo({ post, slide, playing, hooks }: { post: StreamPost; slide: 
   );
 }
 
-function SlideImage({ post, slide, eager }: { post: StreamPost; slide: StreamSlide; eager: boolean }) {
+function SlideImage({ post, slide, eager, first = false }: { post: StreamPost; slide: StreamSlide; eager: boolean; first?: boolean }) {
   const [failed, setFailed] = useState(false);
-  if (failed) return <PostCover handle={post.handle} />;
+  /* (the first slide is the post's cover: one that can't be fetched (most carousels' slides aren't kept) leaves the cover
+     under it showing, never a drawn stand-in over the picture the post had a moment before, user Nov 30) */
+  if (failed) return first ? null : <PostCover handle={post.handle} />;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- the stable media proxy, not a static asset
     <img
@@ -673,7 +784,7 @@ function Slides({ post, controls, play, hooks, onSlide }: {
       <div ref={trackRef} className="st-slides absolute inset-0 flex">
         {slides.map((slide, index) => (
           <div key={slide.role} className="st-slide relative h-full w-full shrink-0 overflow-hidden">
-            {slide.video ? <SlideVideo post={post} slide={slide} playing={!hidden && index === at && play !== false} hooks={hooks} /> : <SlideImage post={post} slide={slide} eager={index < 2} />}
+            {slide.video ? <SlideVideo post={post} slide={slide} playing={!hidden && index === at && play !== false} hooks={hooks} /> : <SlideImage post={post} slide={slide} eager={index < 2} first={index === 0} />}
           </div>
         ))}
       </div>

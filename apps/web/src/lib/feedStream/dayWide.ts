@@ -21,6 +21,7 @@
    ───────────────────────────────────────────────────────────── */
 
 import { formatCount, formatMultiple, formatTopPercent, isWinner } from '@/lib/feedStream/contract';
+import { dayLook, nextMotion } from '@/lib/feedStream/nextMotion';
 
 export type WideRead = { cp: number; top: number | null; likes: number | null; com: number | null; er: number | null; mul: number | null };
 export type WidePost = {
@@ -132,7 +133,7 @@ const TEMPLATE = `
   <div class="dw-strip" role="radiogroup" aria-label="Reads"><em></em>${CP.map((c, k) => `<button type="button" data-cp="${k}" tabindex="-1">${c}<u>${c}</u></button>`).join('')}</div>
   <div class="dw-figs"><div><div class="dw-slot"></div><small>likes</small></div><div><div class="dw-slot"></div><small>comments</small></div><div><div class="dw-slot"></div><small>engagement</small></div><div><div class="dw-slot"></div><small>vs usual</small></div></div>
   <div class="dw-slot dw-cap"></div>
-  <div class="dw-igw"><a class="dw-ig" target="_blank" rel="noopener noreferrer">Open on Instagram${svg('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>', 16)}</a></div>
+  <div class="dw-igw"><a class="dw-ig" target="_blank" rel="noopener noreferrer">Open on Instagram${svg('<path d="M7 7h10v10"/><path d="M7 17 17 7"/>', 16)}</a><span class="dw-fitseg" role="group" aria-label="Picture"><button type="button" data-fit="fill">Fill</button><button type="button" data-fit="fit">Fit</button></span></div>
 </div></div>`;
 
 export class WideDay {
@@ -306,6 +307,10 @@ export class WideDay {
   }
   flying(on: boolean) {
     this.picsEl.style.overflow = on ? 'visible' : '';
+    /* (and its inner edge's soft mask off: a mask clips to its own box, so the picture flying to or from a tile, outside
+       that box, was not drawn at all, only its number seen crossing the window (found Nov 29)) */
+    this.picsEl.style.maskImage = on ? 'none' : '';
+    this.picsEl.style.webkitMaskImage = on ? 'none' : '';
   }
 
   private measure() {
@@ -536,6 +541,8 @@ export class WideDay {
   private groundOf(i: number) {
     const post = this.P[i];
     const t = post ? this.pics.get(post.key)?.tint : null;
+    // (next motion, look A: the whole window in the post's own colour, deepened for white words, as a phone's card is)
+    if (nextMotion() && dayLook() === 'a') return t ? `oklch(from ${t} .24 min(c, .06) h)` : '#141416';
     const dark = document.documentElement.classList.contains('dark');
     if (!t) return dark ? 'var(--fm-page)' : 'var(--fm-page)';
     return dark
@@ -1123,6 +1130,12 @@ export class WideDay {
       if (key && x) this.slideTo(key, x.k + (arrow.classList.contains('dw-next') ? 1 : -1));
     }
   };
+
+  // the grounds drawn again (the look changed under it)
+  restyle() {
+    this.gi = -1;
+    this.draw(true);
+  }
 
   dispose() {
     this.disposed = true;

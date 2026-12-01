@@ -19,14 +19,17 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { daysAround, type DayLayerHandle, type DayStart } from '@/components/feed/stream/DayLayer';
-import { DAY_HOLD_MS, DAY_MOVE_MS, PRIME_FRAMES, frames, layDayMove } from '@/components/feed/stream/dayMove';
+import { DAY_HOLD_MS, DAY_MOVE_MS, PRIME_FRAMES, frames, heldReady, layDayMove, layRise } from '@/components/feed/stream/dayMove';
 import type { RankEnd } from '@/components/feed/stream/flightParts';
 import { formatRate } from '@/components/feed/stream/PostReading';
 import { mediaProxyUrl, type StreamFeeder, type StreamIndex, type StreamPost, type StreamScope } from '@/lib/feedStream/contract';
 import { WideDay, type WidePost, type WideRead } from '@/lib/feedStream/dayWide';
 import { computeLayout, type StreamInsets } from '@/lib/feedStream/layout';
-import { endFlight, flightDone, reducedMotion, releaseFlight, startFlight, type Flight } from '@/lib/feedStream/motion';
+import { CARRY_EASE_CSS, endFlight, flightDone, padFlight, reducedMotion, releaseFlight, startFlight, type Flight } from '@/lib/feedStream/motion';
+import { dayFit, dayLook, nextMotion, setDayFit } from '@/lib/feedStream/nextMotion';
+import { logMove } from '@/lib/feedStream/moveLog';
 import { useDayPosts } from '@/lib/feedStream/store';
+import { markScrollJump } from '@/lib/useCompressedOnScroll';
 import '@/components/feed/stream/dayWide.css';
 
 // the days asked for either side of the post in view, in posts
@@ -38,6 +41,8 @@ const KIND: Record<string, string> = { reel: 'Reel', carousel: 'Carousel', image
 const FIRST_READ_MS = 24 * 60 * 60 * 1000;
 // the swiped-far way out: how long the page is given to draw the tile it went to
 const TILE_WAIT_FRAMES = 24;
+// the page put on the post in view's tile this long after the Day comes to rest on it (keepGridRef)
+const KEEP_GRID_AFTER_MS = 160;
 // what the Day's picture wears and a tile doesn't (its mist, its shade, a carousel's dots and arrows, a reel's preview)
 const PICTURE_ONLY = ':scope > :is(.dw-sink, .dw-mist, .dw-cnt, .dw-dots, .dw-arw, .dw-video)';
 const NO_POSTS: ReadonlyMap<string, StreamPost[]> = new Map();
@@ -56,7 +61,8 @@ type DayWideProps = {
   tileOf: (key: string) => HTMLElement | null;
   // the page's scroll that brings a post's tile on screen (null: it is on screen, or the grid hasn't it)
   placeTile: (key: string) => number | null;
-  onClosed: () => void;
+  // gone (the post that was in view: what a zoom between grids after it is about)
+  onClosed: (key?: string | null) => void;
   // a post's @handle or face (not on a feeder's own page)
   onFeeder?: (handle: string) => void;
 };
@@ -116,6 +122,74 @@ function dayRank(root: HTMLElement): RankEnd | null {
   return value && value.textContent ? { el, value, shift: { x: 0, y: 0 } } : null;
 }
 
+/* NEXT MOTION: the Day's words as one block, rising into place as the picture settles (dayMove). Line by line, each a
+   beat after the one above, they read as text half there while the picture flew (user, Nov 29: "too much refractions") */
+function dayLines(read: HTMLElement): HTMLElement[] {
+  return [read];
+}
+
+/* NEXT MOTION: the side rail over a Day in its post's colours (look A) is the Day's, white on its dark, as the phone's
+   dock is over a card: it turns once the Day's ground stands whole under it (RAIL_IN_AT of the move in), and back the
+   moment the Day sets off home, the ground still whole (sideRail.css) */
+const RAIL_IN_AT = 0.25;
+// (a close's first pose held this long inside its keyframes: padFlight)
+const CLOSE_LEAD_MS = 90;
+let railTimer = 0;
+function railOver(on: boolean, after = 0) {
+  window.clearTimeout(railTimer);
+  const set = () => {
+    const dark = on && nextMotion() && dayLook() === 'a';
+    if (dark) document.documentElement.dataset.wideDay = 'a';
+    else delete document.documentElement.dataset.wideDay;
+  };
+  if (after > 0 && on) railTimer = window.setTimeout(set, after);
+  else set();
+}
+
+/* NEXT MOTION's wide Day (nextMotion.ts): the app's own page (light or dark as the theme is; the post's colours, A, only
+   on ?daylook=a), and its picture filling its frame or whole in it (fit: the Fill · Fit under its words), the picture
+   going from the one to the other on the move's curve, its frame still. (The trial's look switch at the top is gone:
+   the user's pick, Nov 29.) Returns its undoing */
+function nextTrial(root: HTMLElement): () => void {
+  root.dataset.next = '';
+  root.dataset.look = dayLook();
+  if (dayFit()) root.dataset.fit = '';
+  let fitting: Animation[] = [];
+  const fit = (on: boolean) => {
+    if (on === dayFit() || fitting.length) return;
+    // the picture in view, as each shape draws it in the same box: from the one scale to the other, about its middle
+    const pieces = Array.from(root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('.dw-pic.is-on > img, .dw-pic.is-on .dw-track img, .dw-pic.is-on .dw-video'));
+    const scales = pieces.map((el) => {
+      const w = el instanceof HTMLVideoElement ? el.videoWidth : el.naturalWidth;
+      const h = el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight;
+      const box = el.getBoundingClientRect();
+      if (!w || !h || !box.width || !box.height) return 1;
+      return Math.max(box.width / w, box.height / h) / Math.min(box.width / w, box.height / h);
+    });
+    setDayFit(on);
+    if (on) root.dataset.fit = '';
+    else delete root.dataset.fit;
+    fitting = pieces.map((el, k) => el.animate([{ transform: `scale(${on ? scales[k] : 1 / scales[k]})` }, { transform: 'scale(1)' }], { duration: reducedMotion() ? 1 : DAY_MOVE_MS, easing: CARRY_EASE_CSS }));
+    void Promise.allSettled(fitting.map((a) => a.finished)).then(() => {
+      fitting = [];
+    });
+  };
+  const onClick = (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null;
+    const fitButton = target?.closest<HTMLElement>('[data-fit]');
+    if (fitButton) {
+      event.preventDefault();
+      fit(fitButton.dataset.fit === 'fit');
+    }
+  };
+  root.addEventListener('click', onClick);
+  return () => {
+    root.removeEventListener('click', onClick);
+    fitting.forEach((a) => a.cancel());
+    railOver(false);
+  };
+}
+
 /* The layer unseen and untouchable, by its opacity as well: the picture in view sets its own visibility, which shows
    through a hidden parent (it stood over the grid while an open waited for its post's day, and could show a frame before
    a move in) */
@@ -138,6 +212,9 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
   const askedRef = useRef<{ seq: number; at: number } | null>(null);
   // the move under way (ended with the layer, however it goes: its grid zoom is held on the page till then)
   const flightRef = useRef<Flight | null>(null);
+  /* The page kept on the post in view's tile, unseen under the Day, as it goes from post to post: the way out then sets
+     off from the next frame, as the way in does (it had to scroll the page and wait for the tile to be drawn first) */
+  const keepGridRef = useRef<() => void>(() => undefined);
   const onFeederRef = useRef(onFeeder);
   useLayoutEffect(() => {
     onFeederRef.current = onFeeder;
@@ -178,14 +255,19 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
     document.body.append(root);
     const engine = new WideDay(root, {
       onWho: scope.handle ? null : (handle) => onFeederRef.current?.(handle),
-      onRest: () => setNear(engine.index),
+      onRest: () => {
+        setNear(engine.index);
+        keepGridRef.current();
+      },
       formatRate,
     });
     engineRef.current = engine;
     engine.resize(window.innerWidth, window.innerHeight, left);
     const onResize = () => engine.resize(window.innerWidth, window.innerHeight, left);
     window.addEventListener('resize', onResize);
+    const trial = nextMotion() ? nextTrial(root) : null;
     return () => {
+      trial?.();
       window.removeEventListener('resize', onResize);
       endFlight(flightRef.current);
       flightRef.current = null;
@@ -235,16 +317,24 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
     // (an open under way runs on as days come in: only the layer going ends it)
     const gone = () => engineRef.current !== engine;
     let timer = 0;
-    const fadeIn = async (reduce: boolean) => {
-      unseen(root, false);
-      root.style.opacity = '0';
+    /* No tile to fly from (its post not come yet, its tile not drawn or off the window): the Day comes up from the
+       window's foot over the grid, on the move's own curve. Reduced motion: it is simply there. Before, it faded in */
+    const riseIn = async (why: string | null) => {
       engine.busy = true;
-      await frames(2);
-      const fade = root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 1 : DAY_MOVE_MS * 0.6, easing: 'ease-out', fill: 'both' });
-      await fade.finished.catch(() => undefined);
-      if (gone()) return;
-      root.style.opacity = '';
-      fade.cancel();
+      const flight = startFlight(DAY_HOLD_MS);
+      flightRef.current = flight;
+      if (why) layRise(flight, root, 'in');
+      await heldReady(flight);
+      if (gone() || flightRef.current !== flight) return;
+      unseen(root, false);
+      await frames(PRIME_FRAMES);
+      releaseFlight(flight);
+      railOver(true, why ? DAY_MOVE_MS * 0.5 : 0);
+      logMove({ surface: 'wide', way: 'in', kind: why ? 'rose' : 'cut', why: why ?? 'reduced motion', startMs: start.at != null ? performance.now() - start.at : null, key: start.key });
+      await flightDone(flight);
+      if (gone() || flightRef.current !== flight) return;
+      flightRef.current = null;
+      endFlight(flight);
       const grid = page();
       if (grid) grid.style.opacity = '0';
       engine.busy = false;
@@ -263,7 +353,7 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
       const grid = page();
       const reduce = reducedMotion() || start.instant;
       if (reduce || !found || !tile || !tileFrame || !frame || !grid || !onScreen(tile)) {
-        await fadeIn(reduce);
+        await riseIn(reduce ? null : !found ? 'post not come yet' : !tile || !tileFrame ? 'no tile in the grid' : !onScreen(tile) ? 'tile off the window' : 'no picture');
         return;
       }
       engine.busy = true;
@@ -287,14 +377,18 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
         page: grid,
         rank: dayRank(root),
         ground: { el: grounds ?? root, clear: { opacity: 0 }, whole: { opacity: 1 } },
-        words: read ? [read] : [],
+        words: read ? dayLines(read) : [],
         wears: Array.from(frame.querySelectorAll<HTMLElement>(PICTURE_ONLY)),
         wide: pictures ? { pictures } : undefined,
       });
-      // (laid at its first frame, held PRIME_FRAMES, then run)
+      // (laid at its first frame, shown once it stands there, held PRIME_FRAMES, then run)
+      await heldReady(flight);
+      if (gone() || flightRef.current !== flight) return;
       unseen(root, false);
       await frames(PRIME_FRAMES);
       releaseFlight(flight);
+      railOver(true, DAY_MOVE_MS * RAIL_IN_AT);
+      logMove({ surface: 'wide', way: 'in', kind: 'flew', why: null, startMs: start.at != null ? performance.now() - start.at : null, key: start.key });
       await flightDone(flight);
       if (gone() || flightRef.current !== flight) return;
       flightRef.current = null;
@@ -313,6 +407,27 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
     return () => window.clearTimeout(timer);
   }, [ordered, start, tileOf, page, catchUp]);
 
+  // (keepGridRef: a beat after the Day comes to rest on a post, so it never draws the grid while the Day still moves)
+  useLayoutEffect(() => {
+    let timer = 0;
+    keepGridRef.current = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const engine = engineRef.current;
+        if (!engine || engine.busy || closingRef.current || flightRef.current) return;
+        const key = engine.keyAt(engine.index);
+        const to = key ? placeTile(key) : null;
+        if (to == null) return;
+        markScrollJump('keep', 400);
+        window.scrollTo(0, to);
+      }, KEEP_GRID_AFTER_MS);
+    };
+    return () => {
+      window.clearTimeout(timer);
+      keepGridRef.current = () => undefined;
+    };
+  }, [placeTile]);
+
   /* ── out: onto the post in view's tile ── */
   const close = useCallback(async (then?: () => void) => {
     const engine = engineRef.current;
@@ -320,10 +435,16 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
     if (!engine || !root || closingRef.current) return;
     closingRef.current = true;
     engine.busy = true;
+    // (the grid takes clicks again from the moment the Day sets off home: a post clicked meanwhile opens as it lands)
+    root.inert = true;
+    root.style.pointerEvents = 'none';
+    const asked = performance.now();
     const key = engine.keyAt(engine.index);
     const grid = page();
     const reduce = reducedMotion();
-    // the page put where the tile is, unseen under the Day
+    /* the page put where the tile is, unseen under the Day (it was kept there as the Day went from post to post: keepGrid,
+       so this is for a post the page couldn't place then; before, every close waited on it, the way out setting off late
+       and slower than the way in) */
     if (key) {
       const to = placeTile(key);
       if (to != null) {
@@ -354,12 +475,16 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
         page: grid,
         rank: dayRank(root),
         ground: { el: grounds ?? root, clear: { opacity: 0 }, whole: { opacity: 1 } },
-        words: read ? [read] : [],
+        words: read ? dayLines(read) : [],
         wears: Array.from(frame.querySelectorAll<HTMLElement>(PICTURE_ONLY)),
         wide: pictures ? { pictures } : undefined,
       });
       await frames(PRIME_FRAMES);
+      // (its first pose held inside every piece's keyframes: Safari shows a move's first frame late, and ate its start)
+      if (nextMotion()) padFlight(flight, CLOSE_LEAD_MS);
       releaseFlight(flight);
+      railOver(false);
+      logMove({ surface: 'wide', way: 'out', kind: 'flew', why: null, startMs: performance.now() - asked, key });
       await flightDone(flight);
       if (engineRef.current !== engine) return;
       flightRef.current = null;
@@ -371,13 +496,23 @@ function DayWide({ ref, start, scope, index, feeders, left, page, tileOf, placeT
       endFlight(flight);
       wear?.remove();
     } else {
+      // (no tile to land on: the Day goes down off the window, the grid there under it, whole; reduced motion: gone)
       if (grid) grid.style.opacity = '';
-      const fade = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce ? 1 : DAY_MOVE_MS * 0.6, easing: 'linear', fill: 'both' });
-      await fade.finished.catch(() => undefined);
+      const why = reduce ? null : !key ? 'no post in view' : !tile || !tileFrame ? 'no tile in the grid' : !frame ? 'no picture' : !grid ? 'no grid' : 'tile off the window';
+      const flight = startFlight(DAY_HOLD_MS);
+      flightRef.current = flight;
+      if (why) layRise(flight, root, 'out');
+      await frames(PRIME_FRAMES);
+      releaseFlight(flight);
+      railOver(false);
+      logMove({ surface: 'wide', way: 'out', kind: why ? 'sank' : 'cut', why: why ?? 'reduced motion', startMs: performance.now() - asked, key });
+      await flightDone(flight);
+      if (engineRef.current !== engine) return;
+      flightRef.current = null;
       unseen(root, true);
-      fade.cancel();
+      endFlight(flight);
     }
-    onClosed();
+    onClosed(key);
     then?.();
   }, [page, placeTile, tileOf, onClosed]);
 
